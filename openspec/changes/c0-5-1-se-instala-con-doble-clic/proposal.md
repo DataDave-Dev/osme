@@ -43,6 +43,10 @@ Aunque el actualizador llega después, este change instala de forma que actualiz
 - **Puerto ocupado.** Asumido: el instalador prueba el puerto y propone otro si está en uso.
 - **Acceso desde otras máquinas de la red.** Asumido: el instalador abre el puerto en el cortafuegos de Windows preguntando antes, y muestra al final la dirección para entrar desde otra máquina.
 - **Tecnología del instalador.** Queda al constructor; se decide en `design.md`.
+- **Primer acceso y la cuenta `system`.** El `What Changes` dice que al terminar el navegador abre "listo para crear la empresa", pero con la [decisión 0029](../../../documents/decisiones/0029-cuenta-de-sistema.md) la primera pantalla es **Entrar**: pide el usuario `system` y una contraseña temporal que hoy solo aparece en la consola y el registro del servidor. Quien instala con doble clic no lee la consola, así que el instalador tiene que resolver cómo llega esa persona a la cuenta `system`. El usuario `system` es fijo y reservado (no se elige); la cuenta personal del administrador se crea igual en el asistente del navegador. Queda **sin decidir** (pregunta a un desarrollador, sin valor asumido); una contraseña fija universal metida en el instalador queda descartada de entrada (sería puerta trasera, y el código es abierto). Opciones sobre la mesa:
+  - **A. Mostrar la temporal al final.** El instalador lee la contraseña temporal del primer arranque y la muestra en su última pantalla, para copiarla en el login. La cuenta `system` no cambia; la persona todavía ve una pantalla de entrada antes del asistente.
+  - **B. Pedir la contraseña de `system` en el instalador.** La persona la escribe durante la instalación y el servidor la toma; por instalación, nunca universal.
+  - **C. Pase de primer arranque local.** El instalador abre el navegador con un pase de un solo uso, solo desde la máquina del servidor, que salta directo al asistente; reabriría parte de la decisión 0029.
 
 ## Capabilities
 
