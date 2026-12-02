@@ -25,7 +25,13 @@ Ordenadas por dependencia real: decisiones → núcleo (declaración y permiso) 
 
 ## 4. Adjuntos en el servidor
 
-> **Para retomar (2026-12-01, al cerrar la sesión).** El código de toda esta sección ya está escrito y compila sin advertencias (`AttachmentRules`, `Attachments`, `Uploads`, `ConversationApi`, la tabla `core.attachment`, el tope propio de la subida y la excepción de la puerta para el formulario), y sus pruebas están en `AttachmentsTests`. **Ninguna tarea de la sección está marcada porque las pruebas no se vieron pasar ni fallar:** la corrida de `AttachmentsTests` y `CommentsTests` seguía en curso al hacer el commit. Lo primero al retomar es correr `dotnet test --filter "FullyQualifiedName~AttachmentsTests|FullyQualifiedName~CommentsTests"` (tarda más de 10 minutos), corregir lo que falle y anotar aquí la evidencia tarea por tarea.
+> **Para retomar (2026-12-01, al cerrar la sesión).** El código de toda esta sección ya está escrito y compila sin advertencias (`AttachmentRules`, `Attachments`, `Uploads`, `ConversationApi`, la tabla `core.attachment`, el tope propio de la subida y la excepción de la puerta para el formulario), y sus pruebas están en `AttachmentsTests`. **Ninguna tarea de la sección está marcada:** la corrida de `AttachmentsTests` y `CommentsTests` seguía en curso al hacer el primer commit. La corrida terminó después del commit: **93 de 96** (11 min 57 s). Fallan tres de `AttachmentsTests`, **sin investigar todavía** (no se sabe si el defecto es del código o de la prueba):
+
+> - `A_download_is_always_a_file_to_save_with_its_own_name_and_no_kind_a_browser_would_open` con el nombre `año "nuevo"; día.txt` (los otros dos nombres pasan);
+> - `A_file_left_waiting_for_twenty_four_hours_is_gone_and_stops_counting`;
+> - `Whoever_added_an_attachment_removes_it_and_it_leaves_a_mark_in_its_place`.
+>
+> Lo primero al retomar es correr solo esas tres con `dotnet test --filter "FullyQualifiedName~AttachmentsTests"` para ver el mensaje de cada una, corregir, volver a correr la sección completa y anotar aquí la evidencia tarea por tarea.
 >
 > **Pendiente de que un desarrollador lo autorice** (lo puso el agente): los nombres de la respuesta de comentarios y de adjuntos (`items`, `hasMore`, `id`, `createdAt`, `by`, `body`, `isInternal`, `attachments`, `name`, `size`, `isRemoved`, `removedAt`, `removedBy`); el código de rechazo `invalid_attachment`; el parámetro `?pending=true` de la subida; y la limpieza al arrancar, que borra de la carpeta de adjuntos todo archivo que ningún adjunto vigente nombra (así se resolvió el riesgo del archivo sin renglón).
 >
