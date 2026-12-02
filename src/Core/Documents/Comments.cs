@@ -40,21 +40,8 @@ public sealed class Comments(NpgsqlDataSource dataSource, TimeProvider? clock = 
     /// <summary>How many comments a record delivers at most, the newest ones (change 0-3-3, decision 16).</summary>
     public const int ListLimit = 200;
 
-    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
-    private readonly Lock _instants = new();
-    private DateTimeOffset _last;
-
-    /// <summary>The instant of the clock, and always after the one before: "newest first" never depends on two falling together.</summary>
-    private DateTimeOffset Now()
-    {
-        lock (_instants)
-        {
-            var now = _clock.GetUtcNow();
-            // PostgreSQL keeps microseconds: ten ticks is the smallest step it tells apart.
-            _last = now > _last ? now : _last.AddTicks(10);
-            return _last;
-        }
-    }
+    // Every instant after the one before: "newest first" never depends on two of them falling together.
+    private readonly OrderedClock _clock = OrderedClock.Over(clock);
 
     /// <summary>
     /// Publishes a comment in a record, as <paramref name="author"/> and at the time of the
@@ -79,7 +66,7 @@ public sealed class Comments(NpgsqlDataSource dataSource, TimeProvider? clock = 
             case true: return new PublishOutcome(PublishStatus.Final);
         }
 
-        var now = Now();
+        var now = _clock.GetUtcNow();
         var comment = new Comment(Guid.CreateVersion7(now), now, author.UserAccountId, body, isInternal);
         await using (var insert = new NpgsqlCommand("""
             INSERT INTO core.comment (id, document_key, record_id, company_id, body, is_internal, created_at, created_by)
@@ -97,10 +84,20 @@ public sealed class Comments(NpgsqlDataSource dataSource, TimeProvider? clock = 
             await insert.ExecuteNonQueryAsync(cancel);
         }
 
+        // The log keeps that it was said, never what (change 0-3-3, decision 9).
+        await ChangeLog.AppendCommentAsync(connection, transaction, document, recordId, isInternal, author, now, cancel);
+
         // All of them or none: leaving the transaction without confirming it publishes nothing.
-        if (attachments.Count > 0
-            && !await Attachments.TieAsync(connection, transaction, document, recordId, comment.Id, attachments, author.UserAccountId, cancel))
-            return new PublishOutcome(PublishStatus.InvalidAttachment);
+        if (attachments.Count > 0)
+        {
+            if (await Attachments.TieAsync(connection, transaction, document, recordId, comment.Id, attachments, author.UserAccountId, cancel)
+                is not { } tied)
+                return new PublishOutcome(PublishStatus.InvalidAttachment);
+            // A file is in the log from the moment it is published, as internal as its comment.
+            foreach (var (name, size) in tied)
+                await ChangeLog.AppendAttachmentAsync(
+                    connection, transaction, document, recordId, removed: false, name, size, isInternal, author, _clock.GetUtcNow(), cancel);
+        }
 
         await transaction.CommitAsync(cancel);
         return new PublishOutcome(PublishStatus.Done, comment);

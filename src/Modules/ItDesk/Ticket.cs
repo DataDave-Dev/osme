@@ -4,14 +4,16 @@ using Osme.Core.Contracts;
 [assembly: Package("itdesk", "0.1.0", Label = "TI interno")]
 
 // Factory roles: created the first time the module loads, and from then on edited like any other.
-[assembly: FactoryRole("technician", "Técnico de sistemas", ReadAll = ["ticket"], Create = ["ticket"], Update = ["ticket"], History = ["ticket"])]
-[assembly: FactoryRole("requester", "Solicitante", ReadOwn = ["ticket"], Create = ["ticket"])]
+[assembly: FactoryRole("technician", "Técnico de sistemas", ReadAll = ["ticket"], Create = ["ticket"], Update = ["ticket"], History = ["ticket"],
+    Comment = ["ticket"])]
+[assembly: FactoryRole("requester", "Solicitante", ReadOwn = ["ticket"], Create = ["ticket"], Comment = ["ticket"])]
 
 namespace Osme.Modules.ItDesk;
 
 // Fixed states until they become a catalog the customer edits (entrega 0.5). A closed ticket is
 // a record: it takes no change, and a resolved one is the only one that goes back.
-[Document("Ticket", PluralLabel = "Tickets", Description = "Lo que se le ha pedido a TI.", Icon = "ticket")]
+// It is talked over: comments, internal notes and files, kept by the core (change 0-3-3).
+[Document("Ticket", PluralLabel = "Tickets", Description = "Lo que se le ha pedido a TI.", Icon = "ticket", Comments = true, Attachments = true)]
 [State(Open, "Abierto", Tone = "info", Initial = true)]
 [State(InProgress, "En proceso", Tone = "warning")]
 [State(Resolved, "Resuelto", Tone = "success")]

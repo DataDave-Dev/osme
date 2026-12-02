@@ -67,11 +67,14 @@ public sealed class DocumentsApi(
                 return Api.Fail(StatusCodes.Status403Forbidden, "forbidden");
 
             // The newest ones; what came before them is in the change log of the installation.
-            var entries = await changeLog.ListAsync(new ChangeLogFilter(access.Document.Key, guid), HistoryLimit, cancel);
+            // What is of an internal note is of whoever sees every record: for the rest it is not there, nor counted.
+            var entries = await changeLog.ListAsync(
+                new ChangeLogFilter(access.Document.Key, guid, WithInternal: access.OnlyCreatedBy is null), HistoryLimit, cancel);
             var names = await accounts.NamesAsync(cancel);
             return Api.Ok(entries.Select(entry => new
             {
-                entry.Id, entry.OccurredAt, entry.Action, By = entry.AccountName, Changes = changeLogView.Shown(entry, names),
+                entry.Id, entry.OccurredAt, entry.Action, By = entry.AccountName, entry.IsInternal,
+                Changes = changeLogView.Shown(entry, names),
             }));
         });
 

@@ -28,12 +28,12 @@ Cada paquete tiene su propio esquema de PostgreSQL. **El esquema es el prefijo**
 - Máximo 63 caracteres (límite de PostgreSQL). **[D]**
 - Sin palabras reservadas de SQL: `user_account`, no `user`; `sales_order`, no `order`. **[D]**
 - Sin abreviaturas, salvo las de uso universal (`id`, `url`, `sku`). **[D]**
-- Tabla hija de un documento: `<padre>_<hijo>`: `ticket_comment`, `sales_order_line`. **[D]**
+- Tabla hija de un documento: `<padre>_<hijo>`: `sales_order_line`. **[D]** (Hasta el change 0-3-3 el ejemplo era también `ticket_comment`; los comentarios son del núcleo, `core.comment`: David De Leon, 2026-12-02.)
 - Tabla de relación muchos a muchos: `<a>_<b>` en orden alfabético: `asset_license`. **[D]**
 
 ```
 core.company            itdesk.ticket             inventory.warehouse
-core.branch             itdesk.ticket_comment     inventory.stock_move
+core.branch             sales.sales_order_line    inventory.stock_move
 core.user_account       itdesk.asset              l10n_mx.cfdi
 ```
 
@@ -213,7 +213,7 @@ CREATE TABLE core.change_log (
     action          text        NOT NULL,
     changes         jsonb       NOT NULL,
     CONSTRAINT pk_change_log PRIMARY KEY (id),
-    CONSTRAINT ck_change_log__action CHECK (action IN ('create', 'update')),
+    CONSTRAINT ck_change_log__action CHECK (action IN ('create', 'update', 'comment', 'attach', 'detach')),
     CONSTRAINT fk_change_log__user_account_id FOREIGN KEY (user_account_id) REFERENCES core.user_account (id),
     CONSTRAINT fk_change_log__company_id FOREIGN KEY (company_id) REFERENCES core.company (id)
 );
@@ -225,8 +225,72 @@ CREATE INDEX ix_change_log__company_id ON core.change_log (company_id);
 ```
 
 - **Un renglón por alta o edición**, guardado en la misma transacción que el registro. `changes` es una lista de `{"field", "old", "new"}` con solo los campos que cambiaron y sus valores completos.
+- **Desde el change 0-3-3, también un renglón por comentario (`comment`), por adjunto (`attach`) y por adjunto quitado (`detach`)** ([decisión 0041](../decisiones/0041-comentarios-y-adjuntos.md)). Guardan el hecho, nunca el texto. `changes` lleva un solo elemento: para `comment`, el campo `comment` y como valor nuevo `internal` o `public`; para `attach`, el campo `attachment` con el nombre del archivo en `new` y su tamaño en `size`; para `detach`, el nombre en `old`. El elemento del archivo de una nota interna lleva además `"internal": true`. Una instalación anterior gana la restricción nueva al arrancar.
 - `document_key` es el documento de algún paquete (`itdesk.ticket`) y `record_id` su registro: van sin llave foránea, como toda referencia entre paquetes.
 - No lleva las columnas fijas de la sección 4: no es un documento, y un renglón no se edita nunca.
 - **Solo admite inserciones.** Dos disparadores, `tg_change_log__no_update_delete` y `tg_change_log__no_truncate`, hacen fallar todo `UPDATE`, `DELETE` y `TRUNCATE`, también del usuario con que se conecta el servidor. Límite conocido: el dueño de la tabla puede quitarlos a propósito.
 - Sus índices no llevan `company_id` al frente: la bitácora se consulta de toda la instalación, no por empresa (David De Leon, 2026-12-01). Se revisa en la entrega 0.2, con varias empresas.
 - Sin retención: la tabla solo crece. Se mide en la entrega 0.5.
+
+## Comentarios y adjuntos
+
+Desde el change 0-3-3 ([decisión 0041](../decisiones/0041-comentarios-y-adjuntos.md)). Son dos tablas del núcleo escritas a mano, como la bitácora: guardan la conversación de un registro de cualquier documento que declare que la admite.
+
+```sql
+CREATE TABLE core.comment (
+    id           uuid        NOT NULL,
+    document_key text        NOT NULL,
+    record_id    uuid        NOT NULL,
+    company_id   uuid,
+    body         text,
+    is_internal  boolean     NOT NULL DEFAULT false,
+    created_at   timestamptz NOT NULL,
+    created_by   uuid        NOT NULL,
+    CONSTRAINT pk_comment PRIMARY KEY (id),
+    CONSTRAINT fk_comment__company_id FOREIGN KEY (company_id) REFERENCES core.company (id),
+    CONSTRAINT fk_comment__created_by FOREIGN KEY (created_by) REFERENCES core.user_account (id)
+);
+
+CREATE INDEX ix_comment__document_key_record_id ON core.comment (document_key, record_id);
+CREATE INDEX ix_comment__company_id ON core.comment (company_id);
+CREATE INDEX ix_comment__created_by ON core.comment (created_by);
+
+CREATE TABLE core.attachment (
+    id            uuid        NOT NULL,
+    document_key  text        NOT NULL,
+    record_id     uuid        NOT NULL,
+    comment_id    uuid,
+    company_id    uuid,
+    original_name text        NOT NULL,
+    content_type  text        NOT NULL,
+    size_bytes    bigint      NOT NULL,
+    sha256        text        NOT NULL,
+    is_pending    boolean     NOT NULL DEFAULT false,
+    created_at    timestamptz NOT NULL,
+    created_by    uuid        NOT NULL,
+    removed_at    timestamptz,
+    removed_by    uuid,
+    CONSTRAINT pk_attachment PRIMARY KEY (id),
+    CONSTRAINT fk_attachment__comment_id FOREIGN KEY (comment_id) REFERENCES core.comment (id),
+    CONSTRAINT fk_attachment__company_id FOREIGN KEY (company_id) REFERENCES core.company (id),
+    CONSTRAINT fk_attachment__created_by FOREIGN KEY (created_by) REFERENCES core.user_account (id),
+    CONSTRAINT fk_attachment__removed_by FOREIGN KEY (removed_by) REFERENCES core.user_account (id)
+);
+
+CREATE INDEX ix_attachment__document_key_record_id ON core.attachment (document_key, record_id);
+CREATE INDEX ix_attachment__comment_id ON core.attachment (comment_id);
+CREATE INDEX ix_attachment__company_id ON core.attachment (company_id);
+CREATE INDEX ix_attachment__created_by ON core.attachment (created_by);
+CREATE INDEX ix_attachment__removed_by ON core.attachment (removed_by);
+```
+
+- `document_key` y `record_id` apuntan al registro de algún paquete, sin llave foránea, como en la bitácora.
+- No llevan las columnas fijas de la sección 4: no son documentos. Un comentario no se edita; de un adjunto solo cambia que deja de esperar o que se quita.
+- **`core.comment` solo admite inserciones.** Dos disparadores, `tg_comment__no_update_delete` y `tg_comment__no_truncate`, hacen fallar todo `UPDATE`, `DELETE` y `TRUNCATE`, también del servidor. Mismo límite conocido que la bitácora.
+- `body` va vacío en un comentario que solo lleva adjuntos.
+- `comment_id` va vacío en un archivo del registro mismo, y mientras el archivo espera su comentario (`is_pending`). Lo que espera más de 24 horas se borra, renglón y archivo.
+- **El archivo no está en la base:** está en `<carpeta de datos>/attachments/<id del adjunto>`, sin extensión. `original_name` es como lo llamó quien lo subió; `content_type`, el que corresponde a su extensión; `sha256`, la huella de su contenido.
+- **El renglón de un adjunto quitado se conserva**, con `removed_at` y `removed_by`; su archivo se borra del disco. Un registro admite 100 renglones en total, quitados incluidos: al llegar a ellos no recibe más archivos.
+- **Al arrancar, el servidor borra de esa carpeta lo que ningún renglón vigente nombra**, salvo que la tabla esté vacía: una base que no conoce ningún adjunto no es la de esa carpeta, o es nueva. Lo que estaba llegando cuando un servidor se detuvo (`incoming-*`) se borra siempre.
+- Sus índices no llevan `company_id` al frente, como los de la bitácora. Se revisa en la entrega 0.2.
+

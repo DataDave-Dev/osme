@@ -10,6 +10,13 @@ namespace Osme.Host;
 /// <summary>Thrown by the body of an upload when it brings more than the route takes.</summary>
 public sealed class BodyTooLargeException : IOException;
 
+/// <summary>
+/// Thrown when the file of an upload cannot be written or read back: a failure of the server and
+/// its disk, never of what was sent. It is not an <see cref="IOException"/> on purpose, so that
+/// nobody takes it for a body badly made.
+/// </summary>
+public sealed class StorageFailedException(Exception inner) : Exception("The file of an upload could not be kept on disk.", inner);
+
 /// <summary>What a received form turned out to be: a file ready to keep, or why not.</summary>
 public sealed record Upload(ReceivedFile? File, string? Refusal = null, bool IsMalformed = false);
 
@@ -69,11 +76,14 @@ public static partial class Uploads
             }
             return received ?? new Upload(null, IsMalformed: true);
         }
-        catch (Exception failure) when (failure is InvalidDataException or BodyTooLargeException or OperationCanceledException)
+        catch (Exception failure)
         {
-            // Broken in the middle, too large or abandoned: nothing of it is kept.
+            // Broken in the middle, too large, abandoned or anything else: nothing of it is kept,
+            // also when the file had already arrived whole and what failed came after it.
             Discard(received);
-            if (failure is InvalidDataException) return new Upload(null, IsMalformed: true);
+            // A form that does not end where it says is a body that cannot be read. A disk that
+            // does not take the file is not that: it comes as another failure, and goes on.
+            if (failure is InvalidDataException or (IOException and not BodyTooLargeException)) return new Upload(null, IsMalformed: true);
             throw;
         }
     }
@@ -89,6 +99,19 @@ public static partial class Uploads
         if (received?.File is { } file) File.Delete(file.TemporaryPath);
     }
 
+    /// <summary>Something done with the disk of the server: what fails there is not a failure of the request.</summary>
+    private static T OnDisk<T>(Func<T> work)
+    {
+        try
+        {
+            return work();
+        }
+        catch (IOException failure)
+        {
+            throw new StorageFailedException(failure);
+        }
+    }
+
     private static async Task<Upload> ReceiveFileAsync(Stream body, string? name, string temporaryPath, CancellationToken cancel)
     {
         // Before reading a byte: a name that is no name, or a kind that is not taken.
@@ -98,9 +121,11 @@ public static partial class Uploads
         var hasNull = false;
         long size = 0;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        // Before the try: if it cannot even be created there is nothing to clear, and clearing would hide why.
+        var file = OnDisk(() => new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true));
         try
         {
-            await using (var file = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            await using (file)
             {
                 var chunk = new byte[81920];
                 int read;
@@ -110,13 +135,30 @@ public static partial class Uploads
                     if (size > AttachmentRules.MaxFileBytes) break;
                     hasNull |= isText && chunk.AsSpan(0, read).Contains((byte)0);
                     hash.AppendData(chunk, 0, read);
-                    await file.WriteAsync(chunk.AsMemory(0, read), cancel);
+                    try
+                    {
+                        await file.WriteAsync(chunk.AsMemory(0, read), cancel);
+                    }
+                    catch (IOException failure)
+                    {
+                        throw new StorageFailedException(failure);
+                    }
+                }
+                // What a small file wrote is still in memory: it reaches the disk here, and a full
+                // disk says so here, not when the file is closed.
+                try
+                {
+                    await file.FlushAsync(cancel);
+                }
+                catch (IOException failure)
+                {
+                    throw new StorageFailedException(failure);
                 }
             }
 
             var problem = size > AttachmentRules.MaxFileBytes ? AttachmentRules.TooLarge
                 : size == 0 ? AttachmentRules.Empty
-                : hasNull || !AttachmentRules.HasContentOf(name!, temporaryPath) ? AttachmentRules.ContentMismatch
+                : hasNull || !OnDisk(() => AttachmentRules.HasContentOf(name!, temporaryPath)) ? AttachmentRules.ContentMismatch
                 : null;
             if (problem is null)
                 return new Upload(new ReceivedFile(

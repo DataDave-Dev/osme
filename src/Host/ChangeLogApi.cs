@@ -20,7 +20,15 @@ public sealed class ChangeLogApi(
     // ponytail: the texts of the file live here until translation exists (change c0-4-1), like the
     // labels of the documents.
     private static readonly string[] Columns = ["Fecha", "Cuenta", "Documento", "Registro", "Acción", "Campo", "Antes", "Después"];
-    private static readonly Dictionary<string, string> Actions = new() { [ChangeLog.Create] = "Alta", [ChangeLog.Update] = "Edición" };
+    private static readonly Dictionary<string, string> Actions = new()
+    {
+        [ChangeLog.Create] = "Alta", [ChangeLog.Update] = "Edición",
+        [ChangeLog.Comment] = "Comentario", [ChangeLog.Attach] = "Adjunto", [ChangeLog.Detach] = "Adjunto quitado",
+    };
+    private const string CommentLabel = "Comentario";
+    private const string AttachmentLabel = "Adjunto";
+    private const string InternalNote = "Nota interna";
+    private const string PublicComment = "Público";
     private const string FileName = "bitacora";
     private const string SheetTitle = "Bitácora de cambios";
     private const string SheetName = "Bitácora";
@@ -107,6 +115,14 @@ public sealed class ChangeLogApi(
     /// </summary>
     public IEnumerable<ShownChange> Shown(ChangeLogEntry entry, IReadOnlyDictionary<Guid, string> names)
     {
+        // What the core itself writes about a conversation is no field of the document (change 0-3-3, decision 22).
+        if (entry.Action == ChangeLog.Comment)
+            return entry.Changes.Select(change => new ShownChange(
+                change.Field, CommentLabel, null, change.New == ChangeLog.InternalNote ? InternalNote : PublicComment));
+        if (entry.Action is ChangeLog.Attach or ChangeLog.Detach)
+            return entry.Changes.Select(change => new ShownChange(
+                change.Field, AttachmentLabel, FileText(change.Old, change.Size), FileText(change.New, change.Size)));
+
         var fields = documents.GetValueOrDefault(entry.DocumentKey)?.Fields.ToDictionary(f => f.Name);
         return entry.Changes.Select(change =>
         {
@@ -120,6 +136,16 @@ public sealed class ChangeLogApi(
         value is null ? null
         : field?.Type == FieldType.Account ? Guid.TryParse(value, out var id) && names.TryGetValue(id, out var name) ? name : value
         : field?.Options?.FirstOrDefault(o => o.Value == value)?.Label ?? value;
+
+    /// <summary>The name of a file with its size as a person reads it: "captura.png (47 KB)".</summary>
+    private static string? FileText(string? name, long? bytes) => (name, bytes) switch
+    {
+        (null, _) => null,
+        (_, null) => name,
+        (_, < 1024) => $"{name} ({bytes} B)",
+        (_, < 1024 * 1024) => string.Create(CultureInfo.InvariantCulture, $"{name} ({bytes / 1024.0:0.#} KB)"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{name} ({bytes / (1024.0 * 1024):0.#} MB)"),
+    };
 
     private string LabelOf(string documentKey) => documents.GetValueOrDefault(documentKey)?.Label ?? documentKey;
 

@@ -22,7 +22,7 @@ public class AttachmentsTests
     private const string Memos = "/api/docs/talk.memo";
     private const int MaxFileBytes = 10 * 1024 * 1024;
 
-    private sealed record Server(TestDatabase Database, OsmeApp App, HttpClient Administrator) : IAsyncDisposable
+    internal sealed record Server(TestDatabase Database, OsmeApp App, HttpClient Administrator) : IAsyncDisposable
     {
         public static async Task<Server> StartAsync()
         {
@@ -58,7 +58,7 @@ public class AttachmentsTests
 
     // ---- Contents of each allowed kind ----
 
-    private static byte[] Padded(byte[] start, int size = 64)
+    internal static byte[] Padded(byte[] start, int size = 64)
     {
         var bytes = new byte[Math.Max(size, start.Length)];
         Array.Fill(bytes, (byte)'x');
@@ -66,7 +66,7 @@ public class AttachmentsTests
         return bytes;
     }
 
-    private static readonly byte[] Png = Padded([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    internal static readonly byte[] Png = Padded([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
     private static readonly byte[] Jpg = Padded([0xFF, 0xD8, 0xFF, 0xE0]);
     private static readonly byte[] Gif = Padded("GIF89a"u8.ToArray());
     private static readonly byte[] Webp = Padded([.. "RIFF"u8, 0x24, 0, 0, 0, .. "WEBP"u8]);
@@ -92,32 +92,38 @@ public class AttachmentsTests
 
     // ---- What the tests do through the API ----
 
-    private static async Task<string> CreateAsync(HttpClient browser, string document = Cases)
+    internal static async Task<string> CreateAsync(HttpClient browser, string document = Cases)
     {
         var created = await ApiTests.Send(browser, HttpMethod.Post, document, new { title = "A record" });
         Assert.True(created.Status == HttpStatusCode.Created, created.Body.GetRawText());
         return created.Body.GetProperty("data").GetProperty("id").GetString()!;
     }
 
-    private static async Task<(HttpStatusCode Status, JsonElement Body)> UploadAsync(
+    internal static async Task<(HttpStatusCode Status, JsonElement Body)> UploadAsync(
         HttpClient browser, string id, string name, byte[] content, bool pending = false, string document = Cases)
     {
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(content);
         file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        form.Add(file, "file", name);
+        if (name.Contains('"'))
+        {
+            // The form of .NET refuses to write a quote in a name: it goes in the extended parameter, which takes any.
+            file.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data") { Name = "\"file\"", FileNameStar = name };
+            form.Add(file);
+        }
+        else form.Add(file, "file", name);
         using var response = await browser.PostAsync($"{document}/{id}/attachments{(pending ? "?pending=true" : "")}", form);
         return (response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>());
     }
 
-    private static async Task<string> UploadedAsync(HttpClient browser, string id, string name, byte[] content, bool pending = false, string document = Cases)
+    internal static async Task<string> UploadedAsync(HttpClient browser, string id, string name, byte[] content, bool pending = false, string document = Cases)
     {
         var uploaded = await UploadAsync(browser, id, name, content, pending, document);
         Assert.True(uploaded.Status == HttpStatusCode.Created, uploaded.Body.GetRawText());
         return uploaded.Body.GetProperty("data").GetProperty("id").GetString()!;
     }
 
-    private static async Task<JsonElement[]> ListedAsync(HttpClient browser, string id, string document = Cases)
+    internal static async Task<JsonElement[]> ListedAsync(HttpClient browser, string id, string document = Cases)
     {
         var listed = await ApiTests.Send(browser, HttpMethod.Get, $"{document}/{id}/attachments");
         Assert.True(listed.Status == HttpStatusCode.OK, listed.Body.GetRawText());
@@ -127,27 +133,27 @@ public class AttachmentsTests
     private static Task<HttpResponseMessage> DownloadAsync(HttpClient browser, string id, string attachment, string document = Cases) =>
         browser.GetAsync($"{document}/{id}/attachments/{attachment}");
 
-    private static Task<(HttpStatusCode Status, JsonElement Body)> RemoveAsync(HttpClient browser, string id, string attachment) =>
+    internal static Task<(HttpStatusCode Status, JsonElement Body)> RemoveAsync(HttpClient browser, string id, string attachment) =>
         ApiTests.Send(browser, HttpMethod.Delete, $"{Cases}/{id}/attachments/{attachment}");
 
-    private static Task<(HttpStatusCode Status, JsonElement Body)> PublishAsync(
+    internal static Task<(HttpStatusCode Status, JsonElement Body)> PublishAsync(
         HttpClient browser, string id, string? text, string[] attachments, bool isInternal = false, string document = Cases) =>
         ApiTests.Send(browser, HttpMethod.Post, $"{document}/{id}/comments", new { body = text, @internal = isInternal, attachments });
 
-    private static async Task<JsonElement> PublishedAsync(HttpClient browser, string id, string? text, string[] attachments, bool isInternal = false)
+    internal static async Task<JsonElement> PublishedAsync(HttpClient browser, string id, string? text, string[] attachments, bool isInternal = false)
     {
         var published = await PublishAsync(browser, id, text, attachments, isInternal);
         Assert.True(published.Status == HttpStatusCode.Created, published.Body.GetRawText());
         return published.Body.GetProperty("data");
     }
 
-    private static async Task CloseAsync(HttpClient browser, string id)
+    internal static async Task CloseAsync(HttpClient browser, string id)
     {
         foreach (var (version, status) in new[] { (1, "done"), (2, "closed") })
             Assert.Equal(HttpStatusCode.OK, (await ApiTests.Send(browser, HttpMethod.Patch, $"{Cases}/{id}", new { version, status })).Status);
     }
 
-    private static string Code((HttpStatusCode Status, JsonElement Body) response) =>
+    internal static string Code((HttpStatusCode Status, JsonElement Body) response) =>
         response.Body.GetProperty("error").GetProperty("code").GetString()!;
 
     private static (string?, string?)[] Fields((HttpStatusCode Status, JsonElement Body) response) =>
@@ -196,6 +202,15 @@ public class AttachmentsTests
             indexes);
     }
 
+    [Fact]
+    public async Task The_folder_of_attachments_is_made_inside_the_data_folder_at_the_start()
+    {
+        await using var server = await Server.StartAsync();
+
+        Assert.True(Directory.Exists(Path.Combine(server.App.DataPath, "attachments")));
+        Assert.Empty(server.FilesOnDisk());
+    }
+
     // ---- 4.2 The upload and its limit ----
 
     [Fact]
@@ -206,7 +221,7 @@ public class AttachmentsTests
         var id = await CreateAsync(agent);
         const string stamp = "SELECT version || ' ' || updated_at FROM talk.\"case\"";
         var before = await server.Database.ScalarAsync<string>(stamp);
-        server.App.Clock.Now = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+        server.App.Clock.MoveToSecond(TimeSpan.FromHours(1));
 
         var uploaded = await UploadAsync(agent, id, "captura de pantalla.png", Png);
 
@@ -261,9 +276,120 @@ public class AttachmentsTests
         using var response = await server.Administrator.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        // Declared, it is refused before reading a byte; undeclared, reading stops at the limit of the file, short of the body.
+        Assert.Equal(
+            declaresSize ? "body_too_large" : "file_too_large",
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetProperty("code").GetString());
         Assert.Equal(0L, await server.StoredAsync());
         Assert.Empty(server.FilesOnDisk());
     }
+
+    [Fact]
+    public async Task A_file_over_the_limit_is_refused_without_reading_what_is_left_of_it()
+    {
+        var folder = Directory.CreateTempSubdirectory("osme-upload-").FullName;
+        try
+        {
+            byte[] body =
+            [
+                .. Encoding.ASCII.GetBytes("--orilla\r\nContent-Disposition: form-data; name=\"file\"; filename=\"enorme.png\"\r\n\r\n"),
+                .. Padded(Png, 30 * 1024 * 1024),
+                .. Encoding.ASCII.GetBytes("\r\n--orilla--\r\n"),
+            ];
+            var counted = new CountingStream(body);
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            context.Request.ContentType = "multipart/form-data; boundary=orilla";
+            context.Request.Body = counted;
+
+            var upload = await Osme.Host.Uploads.ReceiveAsync(context.Request, () => Path.Combine(folder, "incoming-test"), CancellationToken.None);
+
+            Assert.Equal(Osme.Core.Documents.AttachmentRules.TooLarge, upload.Refusal);
+            // Thirty megabytes were sent; reading stopped just past the ten a file may have.
+            Assert.InRange(counted.Position, MaxFileBytes, MaxFileBytes + 1024 * 1024);
+            Assert.Empty(Directory.GetFiles(folder));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_written_is_a_failure_of_the_server_and_not_a_body_badly_made()
+    {
+        byte[] body =
+        [
+            .. Encoding.ASCII.GetBytes("--orilla\r\nContent-Disposition: form-data; name=\"file\"; filename=\"foto.png\"\r\n\r\n"),
+            .. Png,
+            .. Encoding.ASCII.GetBytes("\r\n--orilla--\r\n"),
+        ];
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        context.Request.ContentType = "multipart/form-data; boundary=orilla";
+        context.Request.Body = new MemoryStream(body);
+        // A folder that is not there: what a full or broken disk does to whoever writes.
+        var nowhere = Path.Combine(Path.GetTempPath(), "osme-" + Guid.NewGuid().ToString("N"), "incoming-test");
+
+        var failure = await Assert.ThrowsAsync<Osme.Host.StorageFailedException>(
+            () => Osme.Host.Uploads.ReceiveAsync(context.Request, () => nowhere, CancellationToken.None));
+
+        Assert.IsAssignableFrom<IOException>(failure.InnerException);
+    }
+
+    [Fact]
+    public async Task An_upload_the_disk_does_not_take_is_answered_as_a_failure_of_the_server_and_written_down()
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        // The folder goes away under the server: what a broken disk does to whoever writes.
+        Directory.Delete(Path.Combine(server.App.DataPath, "attachments"), recursive: true);
+
+        var refused = await UploadAsync(server.Administrator, id, "foto.png", Png);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, refused.Status);
+        Assert.NotEqual("invalid_body", Code(refused));
+        Assert.Contains(server.App.Log.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error && entry.Message.Contains("/attachments"));
+    }
+
+    [Fact]
+    public async Task The_data_folder_is_of_one_server_at_a_time()
+    {
+        await using var server = await Server.StartAsync();
+        _ = server.App.Attachments; // started
+
+        // The one that runs has it: a second one is told so, and touches nothing.
+        var refused = Assert.Throws<InvalidOperationException>(() => Osme.Host.DataFolder.Hold(server.App.DataPath));
+        Assert.Contains(server.App.DataPath, refused.Message);
+
+        // A second server on that folder does not start, and leaves in it even what it would clear as left over.
+        var folder = Path.Combine(server.App.DataPath, "attachments");
+        File.WriteAllBytes(Path.Combine(folder, "incoming-of-the-first"), Png);
+        File.WriteAllBytes(Path.Combine(folder, "suelto.txt"), Png);
+        var before = Directory.GetFiles(server.App.DataPath, "*", SearchOption.AllDirectories).Order().ToArray();
+        await using (var second = new OsmeApp(server.Database.ConnectionString, Repo.TalkPackages, server.App.DataPath))
+        {
+            var stopped = Assert.ThrowsAny<Exception>(() => second.Services);
+            Assert.Contains("Another server is already running", stopped.ToString());
+        }
+        Assert.Equal(before, Directory.GetFiles(server.App.DataPath, "*", SearchOption.AllDirectories).Order());
+        // And the first goes on as it was.
+        Assert.Equal(HttpStatusCode.Created, (await UploadAsync(server.Administrator, await CreateAsync(server.Administrator), "foto.png", Png)).Status);
+
+        // Free, it is taken; and free again once let go.
+        var free = Path.Combine(Path.GetTempPath(), "osme-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (Osme.Host.DataFolder.Hold(free))
+                Assert.Throws<InvalidOperationException>(() => Osme.Host.DataFolder.Hold(free));
+            Osme.Host.DataFolder.Hold(free).Dispose();
+        }
+        finally
+        {
+            Directory.Delete(free, recursive: true);
+        }
+    }
+
+    /// <summary>A body that knows how much of it was read.</summary>
+    private sealed class CountingStream(byte[] content) : MemoryStream(content);
 
     /// <summary>A stream that does not say how long it is, so the request cannot declare its size.</summary>
     private sealed class UnknownLengthStream(byte[] content) : MemoryStream(content)
@@ -338,6 +464,78 @@ public class AttachmentsTests
         Assert.Empty(server.FilesOnDisk());
     }
 
+    [Fact]
+    public async Task A_form_broken_after_its_file_is_refused_and_leaves_no_temporary_file()
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        // The file arrives whole; the field after it never ends.
+        byte[] body =
+        [
+            .. Encoding.ASCII.GetBytes("--orilla\r\nContent-Disposition: form-data; name=\"file\"; filename=\"foto.png\"\r\n\r\n"),
+            .. Padded(Png, 300_000),
+            .. Encoding.ASCII.GetBytes("\r\n--orilla\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nsin terminar"),
+        ];
+        using var content = new ByteArrayContent(body);
+        content.Headers.ContentType = MediaTypeHeaderValue.Parse("multipart/form-data; boundary=orilla");
+
+        using var response = await server.Administrator.PostAsync($"{Cases}/{id}/attachments", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("invalid_body", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(0L, await server.StoredAsync());
+        Assert.Empty(server.FilesOnDisk());
+    }
+
+    [Theory]
+    [InlineData("True")]
+    [InlineData("1")]
+    [InlineData("")]
+    [InlineData("yes")]
+    public async Task Whether_a_file_waits_is_said_with_true_or_false_and_nothing_else(string value)
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        using var form = new MultipartFormDataContent { { new ByteArrayContent(Png), "file", "foto.png" } };
+
+        using var response = await server.Administrator.PostAsync($"{Cases}/{id}/attachments?pending={value}", form);
+
+        // Never taken for "no": the file would be left in sight of everybody.
+        var refused = (response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal([("pending", "invalid_type")], Fields(refused));
+        Assert.Equal(0L, await server.StoredAsync());
+        Assert.Empty(server.FilesOnDisk());
+    }
+
+    [Fact]
+    public async Task Saying_that_a_file_does_not_wait_leaves_it_in_the_record()
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        using var form = new MultipartFormDataContent { { new ByteArrayContent(Png), "file", "foto.png" } };
+
+        using var response = await server.Administrator.PostAsync($"{Cases}/{id}/attachments?pending=false", form);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Single(await ListedAsync(server.Administrator, id));
+    }
+
+    [Fact]
+    public async Task A_record_in_a_final_state_refuses_a_file_before_reading_it()
+    {
+        await using var server = await Server.StartAsync();
+        var agent = await server.AccountAsync("agent", "Agent");
+        var id = await CreateAsync(agent);
+        await CloseAsync(agent, id);
+
+        // One byte over the limit: had it been read, the answer would be that it is too large.
+        var refused = await UploadAsync(agent, id, "enorme.png", Padded(Png, MaxFileBytes + 1));
+
+        Assert.Equal((HttpStatusCode.Conflict, "final"), (refused.Status, Code(refused)));
+        Assert.Empty(server.FilesOnDisk());
+    }
+
     // ---- 4.4 What is asked of a file ----
 
     public static TheoryData<string, byte[]> AllowedFiles => new()
@@ -405,6 +603,30 @@ public class AttachmentsTests
     [InlineData("C:\\Windows\\foto.png")]
     [InlineData("salto\nde línea.png")]
     [InlineData("campana\u0007.png")]
+    // Characters that deceive: one that draws the name backwards ("informe" + "piz.pdf" on screen),
+    // invisible ones no writing needs, and the invisible "tags" beyond the basic plane.
+    [InlineData("informe\u202Efdp.zip")]
+    [InlineData("aislado\u2066.png")]
+    [InlineData("invisible\u200B.png")]
+    [InlineData("unido\u2060.png")]
+    [InlineData("marca\uFEFF.png")]
+    [InlineData("factura\U000E0070\U000E0064\U000E0066.zip")]
+    // The two ends of each range, and the ones that break a line or take room without being seen (decision 29).
+    [InlineData("a\u202Ab.png")]
+    [InlineData("a\u2069b.png")]
+    [InlineData("a\U000E0001b.png")]
+    [InlineData("a\U000E007Fb.png")]
+    [InlineData("dos\u2028renglones.png")]
+    [InlineData("dos\u2029párrafos.png")]
+    [InlineData("a\u061Cb.png")]
+    [InlineData("a\u180Eb.png")]
+    [InlineData("a\u2061b.png")]
+    [InlineData("a\u2064b.png")]
+    [InlineData("a\uFFF9b.png")]
+    [InlineData("a\uFFFBb.png")]
+    [InlineData("a\u115Fb.png")]
+    [InlineData("a\u1160b.png")]
+    [InlineData("a\u3164b.png")]
     [InlineData(".png")]
     public async Task A_name_with_a_path_or_control_characters_or_nothing_before_the_extension_is_refused(string name)
     {
@@ -418,6 +640,40 @@ public class AttachmentsTests
         Assert.Empty(server.FilesOnDisk());
         // Nothing was written anywhere else under the data folder either.
         Assert.DoesNotContain(Directory.GetFiles(server.App.DataPath, "*", SearchOption.AllDirectories), f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task An_office_document_is_looked_for_its_main_part_among_two_thousand_entries_and_no_more()
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        string[] Filler(int count) => [.. Enumerable.Range(1, count).Select(i => $"relleno/{i}.xml")];
+
+        var fits = await UploadAsync(server.Administrator, id, "justo.docx", Zip([.. Filler(1999), "word/document.xml"]));
+        var over = await UploadAsync(server.Administrator, id, "pasado.docx", Zip([.. Filler(2000), "word/document.xml"]));
+        var sheet = await UploadAsync(server.Administrator, id, "pasado.xlsx", Zip([.. Filler(2000), "xl/workbook.xml"]));
+
+        Assert.True(fits.Status == HttpStatusCode.Created, fits.Body.GetRawText());
+        AssertRefusedFile(over, "file_content_mismatch");
+        AssertRefusedFile(sheet, "file_content_mismatch");
+        Assert.Single(server.FilesOnDisk());
+    }
+
+    [Theory]
+    [InlineData("می\u200Cخواهم.pdf")]      // Persian, with the joiner its spelling asks for
+    [InlineData("equipo 👩\u200D💻.png")]    // an emoji made of two
+    [InlineData("co\u00ADope\u00ADra.txt")]  // soft hyphens, as copied from a page
+    [InlineData("\u200E2026-12-02\u200F.txt")] // the direction marks Windows leaves around a copied date
+    public async Task A_name_with_the_invisible_characters_a_writing_needs_is_kept_as_it_came(string name)
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        var content = name.EndsWith(".png") ? Png : name.EndsWith(".pdf") ? Pdf : Text;
+
+        var kept = await UploadAsync(server.Administrator, id, name, content);
+
+        Assert.True(kept.Status == HttpStatusCode.Created, kept.Body.GetRawText());
+        Assert.Equal(name, kept.Body.GetProperty("data").GetProperty("name").GetString());
     }
 
     [Fact]
@@ -550,6 +806,40 @@ public class AttachmentsTests
     }
 
     [Fact]
+    public async Task A_record_takes_a_hundred_files_in_all_counting_the_removed_ones()
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        // One left waiting and discarded leaves no row: it never counts.
+        var discarded = await UploadedAsync(server.Administrator, id, "descartada.png", Png, pending: true);
+        Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(server.Administrator, id, discarded)).Status);
+        var first = await UploadedAsync(server.Administrator, id, "una.png", Png);
+        Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(server.Administrator, id, first)).Status);
+        // Ninety-eight more marks of removed files, as that one left its own.
+        await server.Database.ScalarAsync<object>($"""
+            INSERT INTO core.attachment
+                (id, document_key, record_id, company_id, original_name, content_type, size_bytes, sha256, created_at, created_by, removed_at, removed_by)
+            SELECT gen_random_uuid(), document_key, record_id, company_id, original_name, content_type, size_bytes, sha256, created_at, created_by, removed_at, removed_by
+            FROM core.attachment, generate_series(1, 98) WHERE id = '{first}'
+            """);
+
+        // After ninety-nine there is room for one; the hundredth closes it, also for a file that waits.
+        var last = await UploadedAsync(server.Administrator, id, "otra.png", Png);
+        var over = await UploadAsync(server.Administrator, id, "una más.png", Png);
+        var waiting = await UploadAsync(server.Administrator, id, "en espera.png", Png, pending: true);
+
+        Assert.Equal((HttpStatusCode.Conflict, "too_many_attachments"), (over.Status, Code(over)));
+        Assert.Equal((HttpStatusCode.Conflict, "too_many_attachments"), (waiting.Status, Code(waiting)));
+        // Removing is never refused for it, and makes no room: there are never more than a hundred removed.
+        Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(server.Administrator, id, last)).Status);
+        Assert.Equal("too_many_attachments", Code(await UploadAsync(server.Administrator, id, "una más.png", Png)));
+        Assert.Equal(100L, await server.Database.ScalarAsync<long>($"SELECT count(*) FROM core.attachment WHERE record_id = '{id}' AND removed_at IS NOT NULL"));
+        Assert.Empty(server.FilesOnDisk());
+        // Another record is not touched by it.
+        Assert.Equal(HttpStatusCode.Created, (await UploadAsync(server.Administrator, await CreateAsync(server.Administrator), "foto.png", Png)).Status);
+    }
+
+    [Fact]
     public async Task The_limit_counts_what_is_not_seen_and_what_is_waiting_without_saying_how_many_there_are()
     {
         await using var server = await Server.StartAsync();
@@ -567,6 +857,57 @@ public class AttachmentsTests
         Assert.Equal((HttpStatusCode.Conflict, "too_many_attachments"), (over.Status, Code(over)));
         Assert.Equal("""{"ok":false,"data":null,"error":{"code":"too_many_attachments","fields":null}}""", over.Body.GetRawText());
         Assert.Equal(14, (await ListedAsync(client, id)).Length);
+    }
+
+    [Fact]
+    public async Task A_file_whose_row_cannot_be_kept_does_not_stay_on_disk()
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        // From here on the base refuses every new row of the table.
+        await server.Database.ScalarAsync<object>("ALTER TABLE core.attachment ADD CONSTRAINT ck_attachment__refused CHECK (false) NOT VALID");
+
+        var failed = await UploadAsync(server.Administrator, id, "foto.png", Png);
+
+        Assert.Equal((HttpStatusCode.InternalServerError, "internal"), (failed.Status, Code(failed)));
+        Assert.Equal(0L, await server.StoredAsync());
+        Assert.Empty(server.FilesOnDisk());
+    }
+
+    [Fact]
+    public async Task At_the_start_the_files_no_attachment_in_force_names_are_deleted_and_the_rest_stay()
+    {
+        await using var server = await Server.StartAsync();
+        var id = await CreateAsync(server.Administrator);
+        var kept = await UploadedAsync(server.Administrator, id, "foto.png", Png);
+        var removed = await UploadedAsync(server.Administrator, id, "otra.png", Png);
+        Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(server.Administrator, id, removed)).Status);
+
+        // Another server on the same base, whose folder has the file in force, the one of the removed
+        // attachment that could not be deleted then, an upload cut short and a file nobody knows.
+        await using var restarted = new OsmeApp(server.Database.ConnectionString, Repo.TalkPackages);
+        var folder = Directory.CreateDirectory(Path.Combine(restarted.DataPath, "attachments")).FullName;
+        foreach (var name in new[] { kept, removed, "incoming-0123", "suelto.txt" }) File.WriteAllBytes(Path.Combine(folder, name), Png);
+
+        _ = restarted.Attachments; // starts it
+
+        Assert.Equal([kept], Directory.GetFiles(folder).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task At_the_start_only_what_was_arriving_is_deleted_when_the_base_knows_no_attachment_at_all()
+    {
+        // A base that is not the one of this folder (another one, an empty one): its files are not its to delete.
+        await using var server = await Server.StartAsync();
+        await using var restarted = new OsmeApp(server.Database.ConnectionString, Repo.TalkPackages);
+        var folder = Directory.CreateDirectory(Path.Combine(restarted.DataPath, "attachments")).FullName;
+        string[] names = [Guid.CreateVersion7().ToString("D"), "incoming-0123", "suelto.txt"];
+        foreach (var name in names) File.WriteAllBytes(Path.Combine(folder, name), Png);
+
+        _ = restarted.Attachments; // starts it
+
+        // What was arriving when a server stopped is of no attachment, whatever the base: it goes.
+        Assert.Equal(names.Where(n => !n.StartsWith("incoming-")).Order(), Directory.GetFiles(folder).Select(Path.GetFileName).Order());
     }
 
     // ---- 4.7 Waiting for a comment ----
@@ -678,6 +1019,70 @@ public class AttachmentsTests
     }
 
     [Fact]
+    public async Task A_file_left_waiting_is_not_in_the_comments_of_anybody_and_once_discarded_stops_counting()
+    {
+        await using var server = await Server.StartAsync();
+        var agent = await server.AccountAsync("agent", "Agent");
+        var id = await CreateAsync(server.Administrator);
+        await PublishedAsync(server.Administrator, id, "Algo dicho", []);
+        for (var i = 1; i <= 19; i++) await UploadedAsync(server.Administrator, id, $"foto {i}.png", Png);
+        var waiting = await UploadedAsync(agent, id, "en espera.png", Png, pending: true);
+
+        // Asking for the comments while it waits delivers nothing of it, to another account or to its own.
+        foreach (var browser in new[] { server.Administrator, agent })
+        {
+            var comments = await ApiTests.Send(browser, HttpMethod.Get, $"{Cases}/{id}/comments");
+            Assert.DoesNotContain(waiting, comments.Body.GetRawText());
+            Assert.DoesNotContain("en espera.png", comments.Body.GetRawText());
+        }
+
+        // It fills the record while it waits, and makes room once discarded.
+        Assert.Equal("too_many_attachments", Code(await UploadAsync(server.Administrator, id, "una más.png", Png)));
+        Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(agent, id, waiting)).Status);
+        Assert.Equal(HttpStatusCode.Created, (await UploadAsync(server.Administrator, id, "una más.png", Png)).Status);
+    }
+
+    [Fact]
+    public async Task Whoever_left_files_waiting_is_told_which_ones_and_nobody_else_is()
+    {
+        await using var server = await Server.StartAsync();
+        var agent = await server.AccountAsync("agent", "Agent");
+        var id = await CreateAsync(server.Administrator);
+        var other = await CreateAsync(server.Administrator);
+        var first = await UploadedAsync(agent, id, "una.png", Png, pending: true);
+        var second = await UploadedAsync(agent, id, "dos.png", Png, pending: true);
+        var published = await UploadedAsync(agent, id, "publicado.png", Png, pending: true);
+        await PublishedAsync(agent, id, "Va", [published]);
+        await UploadedAsync(agent, id, "del registro.png", Png);
+        await UploadedAsync(agent, other, "de otro registro.png", Png, pending: true);
+        await UploadedAsync(server.Administrator, id, "de otra cuenta.png", Png, pending: true);
+        var discarded = await UploadedAsync(agent, id, "descartado.png", Png, pending: true);
+        Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(agent, id, discarded)).Status);
+
+        var mine = await ApiTests.Send(agent, HttpMethod.Get, $"{Cases}/{id}/attachments?pending=true");
+
+        Assert.Equal(HttpStatusCode.OK, mine.Status);
+        var items = mine.Body.GetProperty("data").EnumerateArray().ToArray();
+        // Oldest first, each one removable by whoever left it, in the shape of every attachment.
+        Assert.Equal([(first, "una.png", true), (second, "dos.png", true)],
+            items.Select(f => (f.GetProperty("id").GetString()!, f.GetProperty("name").GetString()!, f.GetProperty("canRemove").GetBoolean())));
+        Assert.Equal(
+            ["by", "canRemove", "createdAt", "id", "isRemoved", "name", "removedAt", "removedBy", "size"],
+            items[0].EnumerateObject().Select(p => p.Name).Order());
+        // The list of the record keeps leaving them out.
+        Assert.Equal(["del registro.png"], (await ListedAsync(agent, id)).Select(f => f.GetProperty("name").GetString()));
+        // Asked with anything but "true" or "false", it is refused: never taken for the list of the record.
+        var unclear = await ApiTests.Send(agent, HttpMethod.Get, $"{Cases}/{id}/attachments?pending=yes");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unclear.Status);
+        Assert.Equal([("pending", "invalid_type")], Fields(unclear));
+        // Without a session, nothing; in a record that is not seen, as if it did not exist.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ApiTests.Send(server.App.Browser(), HttpMethod.Get, $"{Cases}/{id}/attachments?pending=true")).Status);
+        var client = await server.AccountAsync("client", "Client");
+        var unseen = await ApiTests.Send(client, HttpMethod.Get, $"{Cases}/{id}/attachments?pending=true");
+        Assert.Equal((HttpStatusCode.NotFound, "not_found"), (unseen.Status, Code(unseen)));
+    }
+
+    [Fact]
     public async Task A_file_left_waiting_for_twenty_four_hours_is_gone_and_stops_counting()
     {
         await using var server = await Server.StartAsync();
@@ -690,7 +1095,8 @@ public class AttachmentsTests
         server.App.Clock.Advance(TimeSpan.FromHours(23) + TimeSpan.FromMinutes(59));
         await server.App.Attachments.PurgeExpiredAsync();
         Assert.Equal(20L, await server.StoredAsync());
-        var full = await UploadAsync(server.Administrator, id, "una más.png", Png);
+        // A day without a request ended the session, which has nothing to do with the files: the administrator signs in again.
+        var full = await UploadAsync(await server.App.AdministratorAsync(), id, "una más.png", Png);
         Assert.Equal("too_many_attachments", Code(full));
 
         // Past the day, the hourly cleaning takes them without anybody asking.
@@ -699,7 +1105,7 @@ public class AttachmentsTests
 
         Assert.Equal(1L, await server.StoredAsync());
         Assert.Equal(kept, Path.GetFileName(Assert.Single(server.FilesOnDisk())));
-        Assert.Equal(HttpStatusCode.Created, (await UploadAsync(server.Administrator, id, "una más.png", Png)).Status);
+        Assert.Equal(HttpStatusCode.Created, (await UploadAsync(await server.App.AdministratorAsync(), id, "una más.png", Png)).Status);
     }
 
     // ---- 4.9 Listing and downloading ----
@@ -725,6 +1131,8 @@ public class AttachmentsTests
         Assert.Equal("attachment", disposition.DispositionType);
         Assert.Equal(name, disposition.FileNameStar ?? disposition.FileName?.Trim('"'));
         Assert.Equal("nosniff", Assert.Single(download.Headers.GetValues("X-Content-Type-Options")));
+        // Even a browser that opened it would run nothing of it.
+        Assert.Equal("sandbox", Assert.Single(download.Headers.GetValues("Content-Security-Policy")));
         Assert.Equal("no-store", download.Headers.CacheControl?.ToString());
     }
 
@@ -744,7 +1152,7 @@ public class AttachmentsTests
             [("primera.png", OsmeApp.AdministratorName, (long)Png.Length), ("segunda.pdf", "agent Test", (long)Pdf.Length)],
             listed.Select(a => (a.GetProperty("name").GetString(), a.GetProperty("by").GetString(), a.GetProperty("size").GetInt64())));
         Assert.Equal(
-            ["by", "createdAt", "id", "isRemoved", "name", "removedAt", "removedBy", "size"],
+            ["by", "canRemove", "createdAt", "id", "isRemoved", "name", "removedAt", "removedBy", "size"],
             listed[0].EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(OsmeApp.AdministratorUsername, listed[0].GetRawText());
     }
@@ -771,6 +1179,9 @@ public class AttachmentsTests
         var another = await CreateAsync(server.Administrator);
         using var crossed = await DownloadAsync(server.Administrator, another, attachment);
         await AssertNotFoundAsync(crossed);
+        // Nor one that never existed.
+        using var unknown = await DownloadAsync(server.Administrator, id, Guid.NewGuid().ToString());
+        await AssertNotFoundAsync(unknown);
     }
 
     [Fact]
@@ -808,7 +1219,7 @@ public class AttachmentsTests
         var attachment = await UploadedAsync(client, id, "me equivoqué.png", Png);
         const string stamp = "SELECT version || ' ' || updated_at FROM talk.\"case\"";
         var before = await server.Database.ScalarAsync<string>(stamp);
-        server.App.Clock.Now = new DateTimeOffset(2026, 12, 1, 11, 0, 0, TimeSpan.Zero);
+        server.App.Clock.MoveToSecond(TimeSpan.FromHours(1));
 
         var removed = await RemoveAsync(client, id, attachment);
 
@@ -843,10 +1254,48 @@ public class AttachmentsTests
         Assert.Equal((HttpStatusCode.Forbidden, "forbidden"), (byCommenter.Status, Code(byCommenter)));
         Assert.Equal((HttpStatusCode.Forbidden, "forbidden"), (byRequester.Status, Code(byRequester)));
         Assert.Equal(2, server.FilesOnDisk().Length);
+        // What was not removed keeps being downloaded.
+        using (var still = await DownloadAsync(client, id, second)) Assert.Equal(Png, await still.Content.ReadAsByteArrayAsync());
 
         // Editor changes cases without commenting them: it removes any it sees.
         Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(editor, id, first)).Status);
         Assert.Single(server.FilesOnDisk());
+    }
+
+    [Fact]
+    public async Task Each_attachment_says_whether_whoever_asks_may_remove_it()
+    {
+        await using var server = await Server.StartAsync();
+        var client = await server.AccountAsync("client", "Client");
+        var advisor = await server.AccountAsync("advisor", "Advisor");
+        var editor = await server.AccountAsync("editor", "Editor");
+        var reader = await server.AccountAsync("reader", "Reader");
+        var agent = await server.AccountAsync("agent", "Agent");
+        var id = await CreateAsync(client);
+        await UploadedAsync(client, id, "del cliente.png", Png);
+        var waiting = await UploadAsync(advisor, id, "del asesor.png", Png, pending: true);
+        // Whoever left a file waiting may discard it.
+        Assert.True(waiting.Body.GetProperty("data").GetProperty("canRemove").GetBoolean());
+        var comment = await PublishedAsync(advisor, id, "Mira", [waiting.Body.GetProperty("data").GetProperty("id").GetString()!]);
+        Assert.True(comment.GetProperty("attachments")[0].GetProperty("canRemove").GetBoolean());
+
+        async Task<(bool OfRecord, bool OfComment)> MayRemoveAsync(HttpClient browser)
+        {
+            var ofRecord = (await ListedAsync(browser, id))[0];
+            var ofComment = (await ApiTests.Send(browser, HttpMethod.Get, $"{Cases}/{id}/comments")).Body
+                .GetProperty("data").GetProperty("items")[0].GetProperty("attachments")[0];
+            return (ofRecord.GetProperty("canRemove").GetBoolean(), ofComment.GetProperty("canRemove").GetBoolean());
+        }
+
+        // Its own, for whoever comments; any, for whoever changes the record; none, for whoever only reads.
+        Assert.Equal((true, false), await MayRemoveAsync(client));
+        Assert.Equal((false, true), await MayRemoveAsync(advisor));
+        Assert.Equal((true, true), await MayRemoveAsync(editor));
+        Assert.Equal((false, false), await MayRemoveAsync(reader));
+
+        // Nothing is removed from a record in a final state, nor what was already removed.
+        await CloseAsync(agent, id);
+        Assert.Equal((false, false), await MayRemoveAsync(editor));
     }
 
     [Fact]
@@ -863,6 +1312,9 @@ public class AttachmentsTests
 
         Assert.Equal((HttpStatusCode.Forbidden, "forbidden"), (refused.Status, Code(refused)));
         Assert.Single(server.FilesOnDisk());
+        using var still = await DownloadAsync(client, id, attachment);
+        Assert.Equal(HttpStatusCode.OK, still.StatusCode);
+        Assert.Equal(Png, await still.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]

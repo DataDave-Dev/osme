@@ -107,7 +107,7 @@ public sealed class TestDatabase : IAsyncDisposable
 }
 
 /// <summary>The real server, in memory, against a given database and packages folder.</summary>
-public sealed class OsmeApp(string connectionString, string packagesPath) : WebApplicationFactory<Program>
+public sealed class OsmeApp(string connectionString, string packagesPath, string? dataPath = null) : WebApplicationFactory<Program>
 {
     public const string Origin = "https://localhost";
     public const string AdministratorUsername = "admin";
@@ -127,12 +127,13 @@ public sealed class OsmeApp(string connectionString, string packagesPath) : WebA
     private const string RemoteAddressHeader = "X-Test-Remote-Address";
 
     // Where this server keeps its certificate; gone with the server.
-    private readonly string _dataPath = Path.Combine(Path.GetTempPath(), "osme-data-" + Guid.NewGuid().ToString("N"));
+    // A folder given from outside is of whoever gave it: this server does not take it away.
+    private readonly string _dataPath = dataPath ?? Path.Combine(Path.GetTempPath(), "osme-data-" + Guid.NewGuid().ToString("N"));
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing && Directory.Exists(_dataPath)) Directory.Delete(_dataPath, recursive: true);
+        if (disposing && dataPath is null && Directory.Exists(_dataPath)) Directory.Delete(_dataPath, recursive: true);
     }
 
     /// <summary>Where this server keeps what it writes to disk: its certificate and the attached files.</summary>

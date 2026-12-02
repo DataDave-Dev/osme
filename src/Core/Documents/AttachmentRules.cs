@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-using System.IO.Compression;
+using System.Buffers.Binary;
+using System.Text;
 
 namespace Osme.Core.Documents;
 
@@ -45,9 +46,31 @@ public static class AttachmentRules
     public static string? RefusalOfName(string? name)
     {
         if (string.IsNullOrEmpty(name) || name.Length > MaxNameLength) return NameInvalid;
-        if (name.Any(c => c is '/' or '\\' || char.IsControl(c))) return NameInvalid;
+        if (name.Any(c => c is '/' or '\\' || char.IsControl(c)) || Deceives(name)) return NameInvalid;
         if (string.IsNullOrWhiteSpace(name) || name.LastIndexOf('.') == 0) return NameInvalid;
         return ExtensionOf(name) is { } extension && Allowed.ContainsKey(extension) ? null : TypeNotAllowed;
+    }
+
+    /// <summary>
+    /// Whether the name carries what would show it as another one: half a pair, a character that
+    /// turns the direction of the text around or isolates it, an invisible one no writing needs,
+    /// one that breaks the line, or an invisible "tag". The joiners, the soft hyphen and the
+    /// direction marks stay: Persian, compound emoji and names copied from elsewhere bring them
+    /// (change 0-3-3, decisions 28 and 29).
+    /// </summary>
+    private static bool Deceives(string name)
+    {
+        for (var i = 0; i < name.Length; i++)
+        {
+            if (!Rune.TryGetRuneAt(name, i, out var rune)) return true;
+            if (rune.Value is (>= 0x202A and <= 0x202E) or (>= 0x2066 and <= 0x2069) or 0x200B or 0x2060 or 0xFEFF
+                or 0x2028 or 0x2029 or 0x061C or 0x180E or (>= 0x2061 and <= 0x2064) or (>= 0xFFF9 and <= 0xFFFB)
+                or 0x115F or 0x1160 or 0x3164
+                or (>= 0xE0001 and <= 0xE007F))
+                return true;
+            i += rune.Utf16SequenceLength - 1;
+        }
+        return false;
     }
 
     /// <summary>The content type kept for a name already accepted.</summary>
@@ -89,18 +112,60 @@ public static class AttachmentRules
     private static bool IsZip(ReadOnlySpan<byte> start) =>
         start.StartsWith<byte>([0x50, 0x4B, 0x03, 0x04]) || start.StartsWith<byte>([0x50, 0x4B, 0x05, 0x06]);
 
-    /// <summary>Reads the list of entries of the archive and nothing else: no entry is unpacked.</summary>
+    /// <summary>How many entries of an office document are looked at for its main part (change 0-3-3, decision 27).</summary>
+    public const int MaxEntries = 2000;
+
+    /// <summary>
+    /// Walks the index of the archive, entry by entry, looking for one name: nothing is unpacked
+    /// and nothing is kept in memory per entry, so an archive made of hundreds of thousands of
+    /// them costs nothing. One with more than <see cref="MaxEntries"/>, or whose index is not
+    /// where it says, is not an office document.
+    /// </summary>
     private static bool HasEntry(string path, string entry)
     {
-        try
+        const int EndSize = 22, HeaderSize = 46, MaxComment = ushort.MaxValue;
+        using var file = File.OpenRead(path);
+
+        // The end of the archive says where its index starts; it is looked for from the end backwards.
+        var tail = new byte[(int)Math.Min(file.Length, EndSize + MaxComment)];
+        file.Seek(-tail.Length, SeekOrigin.End);
+        file.ReadExactly(tail);
+        // Its comment may carry the same mark: the real end is the one whose comment reaches the end
+        // of the file. With none like that (something was added after the archive), the last mark.
+        var (end, last) = (-1, -1);
+        for (var at = tail.Length - EndSize; at >= 0 && end < 0; at--)
         {
-            using var archive = ZipFile.OpenRead(path);
-            return archive.Entries.Any(e => e.FullName == entry);
+            if (!tail.AsSpan(at).StartsWith<byte>([0x50, 0x4B, 0x05, 0x06])) continue;
+            if (last < 0) last = at;
+            if (at + EndSize + BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(at + 20)) == tail.Length) end = at;
         }
-        catch (InvalidDataException)
+        if (end < 0) end = last;
+        if (end < 0) return false;
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(tail.AsSpan(end + 10));
+        var start = BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(end + 16));
+        // 0xFFFF and 0xFFFFFFFF send to the extended form, which a file of this size never needs.
+        if (count > MaxEntries || start >= file.Length) return false;
+
+        var wanted = Encoding.UTF8.GetBytes(entry);
+        Span<byte> header = stackalloc byte[HeaderSize];
+        Span<byte> name = stackalloc byte[wanted.Length];
+        file.Seek(start, SeekOrigin.Begin);
+        for (var i = 0; i < count; i++)
         {
-            return false;
+            if (file.ReadAtLeast(header, HeaderSize, throwOnEndOfStream: false) < HeaderSize
+                || !header.StartsWith<byte>([0x50, 0x4B, 0x01, 0x02]))
+                return false;
+            int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(header[28..]);
+            var rest = BinaryPrimitives.ReadUInt16LittleEndian(header[30..]) + BinaryPrimitives.ReadUInt16LittleEndian(header[32..]);
+            if (nameLength == wanted.Length)
+            {
+                if (file.ReadAtLeast(name, nameLength, throwOnEndOfStream: false) < nameLength) return false;
+                if (name.SequenceEqual(wanted)) return true;
+                nameLength = 0;
+            }
+            file.Seek(nameLength + rest, SeekOrigin.Current);
         }
+        return false;
     }
 
     private static string? ExtensionOf(string name)

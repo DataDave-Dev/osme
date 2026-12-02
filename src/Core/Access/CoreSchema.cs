@@ -172,7 +172,7 @@ public static class CoreSchema
             -- [{"field", "old", "new"}], only the fields that changed.
             changes         jsonb       NOT NULL,
             CONSTRAINT pk_change_log PRIMARY KEY (id),
-            CONSTRAINT ck_change_log__action CHECK (action IN ('create', 'update')),
+            CONSTRAINT ck_change_log__action CHECK (action IN ('create', 'update', 'comment', 'attach', 'detach')),
             CONSTRAINT fk_change_log__user_account_id FOREIGN KEY (user_account_id) REFERENCES core.user_account (id),
             CONSTRAINT fk_change_log__company_id FOREIGN KEY (company_id) REFERENCES core.company (id)
         );
@@ -180,6 +180,21 @@ public static class CoreSchema
         CREATE INDEX IF NOT EXISTS ix_change_log__occurred_at ON core.change_log (occurred_at);
         CREATE INDEX IF NOT EXISTS ix_change_log__user_account_id ON core.change_log (user_account_id);
         CREATE INDEX IF NOT EXISTS ix_change_log__company_id ON core.change_log (company_id);
+
+        -- An installation made before comments and attachments takes their three actions from here on
+        -- (change 0-3-3, decision 19). Replacing the constraint is not a change of any row.
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = 'core.change_log'::regclass AND conname = 'ck_change_log__action'
+                  AND pg_get_constraintdef(oid) LIKE '%detach%') THEN
+                ALTER TABLE core.change_log DROP CONSTRAINT IF EXISTS ck_change_log__action;
+                ALTER TABLE core.change_log ADD CONSTRAINT ck_change_log__action
+                    CHECK (action IN ('create', 'update', 'comment', 'attach', 'detach'));
+            END IF;
+        END
+        $$;
 
         -- It only takes insertions, also from the server itself (decision 0034, point 19). Known
         -- limit: the owner of the table can still drop these triggers on purpose (change 0-3-1, decision 5).

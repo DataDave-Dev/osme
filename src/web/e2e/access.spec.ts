@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { expect } from '@playwright/test'
 import { takeTemporarySystemPassword } from './server-output.ts'
-import { administrator, company, confirmReview, raiseTicket, REQUIRED, sentToServer, signIn, signOut, system, test } from './support.ts'
+import { administrator, company, confirmReview, raiseTicket, REQUIRED, requester, sentToServer, signIn, signOut, system, technician, test } from './support.ts'
 
 // Runs first (files go in alphabetical order, one at a time): it is the one that does the initial
 // setup on the empty database, and what follows signs in with the administrator it leaves.
 test('from an empty installation to a requester who only sees their own tickets', async ({ page }) => {
-  const requester = { username: 'sofia.solis', temporary: 'Temporal-1234', password: 'Propia-5678!' }
   const viewer = { username: 'vera.vidal', temporary: 'Temporal-4321', password: 'Propia-8765!' }
   const administratorTicket = 'El proyector de la sala no enciende'
   const requesterTicket = 'No imprime la impresora del segundo piso'
@@ -121,6 +120,18 @@ test('from an empty installation to a requester who only sees their own tickets'
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await confirmReview(page, 'Crear cuenta', page.getByRole('heading', { name: 'Cuenta creada' }))
 
+  // And a technician, who attends the tickets of everyone: its journey is in ticket-conversation.spec.ts.
+  await page.getByRole('button', { name: 'Crear otra cuenta' }).click()
+  await page.getByLabel('Nombre', { exact: true }).fill('Tomás')
+  await page.getByLabel('Apellido paterno').fill('Téllez')
+  await page.getByLabel('Usuario', { exact: true }).fill(technician.username)
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await page.getByLabel('Técnico de sistemas').check()
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await page.getByLabel('Contraseña temporal').fill(technician.temporary)
+  await page.getByRole('button', { name: 'Siguiente' }).click()
+  await confirmReview(page, 'Crear cuenta', page.getByRole('heading', { name: 'Cuenta creada' }))
+
   // Leaving is in the menu of the account, behind its name in the top bar.
   await signOut(page, `${administrator.givenName} ${administrator.firstSurname}`)
 
@@ -139,7 +150,7 @@ test('from an empty installation to a requester who only sees their own tickets'
   await expect(page.getByRole('row')).toHaveCount(2)
   await expect(page.getByText(administratorTicket)).toHaveCount(0)
   // Of their own ticket they see the state and nobody attending it yet, and are offered nothing to do with it
-  // nor its history (change 0-3-1).
+  // nor its history (change 0-3-1). What they are offered is to talk it over, with no internal note (change 0-3-3).
   await page.getByRole('link', { name: requesterTicket }).click()
   const record = page.locator('dl.record')
   await expect(record.getByText('Abierto')).toBeVisible()
@@ -148,6 +159,10 @@ test('from an empty installation to a requester who only sees their own tickets'
   await expect(page.getByRole('link', { name: 'Editar' })).toHaveCount(0)
   for (const action of ['Iniciar', 'Tomar', 'Asignar']) await expect(page.getByRole('button', { name: action })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Historial' })).toHaveCount(0)
+  const conversation = page.getByRole('region', { name: 'Conversación' })
+  await expect(conversation.getByLabel('Comentario')).toBeVisible()
+  await expect(conversation.getByRole('checkbox', { name: 'Nota interna' })).toHaveCount(0)
+  await expect(conversation.locator('ol.activity > li')).toHaveCount(0)
   await signOut(page, 'Sofía Solís')
 
   // The role made to measure sees the tickets of everyone and is not offered to raise one.

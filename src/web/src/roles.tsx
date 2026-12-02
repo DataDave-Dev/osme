@@ -233,6 +233,8 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
                 { key: document.create, label: t('createPermission'), hint: t('createNeedsSee') },
                 { key: document.update, label: t('updatePermission'), hint: t('updateNeedsSee') },
                 { key: document.history, label: t('historyPermission'), hint: t('historyNeedsSee') },
+                // Only where the document takes a conversation: elsewhere there is nothing to grant.
+                ...(document.comment ? [{ key: document.comment, label: t('commentPermission'), hint: t('commentNeedsSee') }] : []),
               ]
               return (
                 <div key={document.key} className="panel-body">

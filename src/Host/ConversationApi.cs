@@ -21,6 +21,9 @@ public sealed class ConversationApi(
     /// <summary>What a comment without text nor attachments is refused with.</summary>
     public const string EmptyComment = "empty_comment";
 
+    /// <summary>The parameter of the address that says a file waits for its comment.</summary>
+    public const string Pending = "pending";
+
     /// <summary>What a comment is refused with when it names a file that is not one its author left waiting there.</summary>
     public const string InvalidAttachment = "invalid_attachment";
 
@@ -31,18 +34,19 @@ public sealed class ConversationApi(
         // Seeing the record is enough to read what was said in it; commenting has its own permission.
         app.MapGet("/api/docs/{key}/{id}/comments", async (string key, string id, HttpContext context, CancellationToken cancel) =>
         {
-            if (await SeenAsync(context, key, id, d => d.Comments, cancel) is not var (access, record)) return Api.NotFound();
+            if (await SeenAsync(context, key, id, d => d.Comments, cancel) is not var (access, record, isFinal)) return Api.NotFound();
 
             var (items, hasMore) = await comments.ListAsync(access.Document, record, SeesInternal(access), cancel);
             var files = access.Document.Attachments ? await attachments.ListAsync(access.Document, record, SeesInternal(access), cancel) : [];
             var names = await accounts.NamesAsync(cancel);
-            return Api.Ok(new { Items = items.Select(comment => Shown(comment, files, names)), HasMore = hasMore });
+            var may = MayRemove(context, access, isFinal);
+            return Api.Ok(new { Items = items.Select(comment => Shown(comment, files, names, may)), HasMore = hasMore });
         });
 
         app.MapPost("/api/docs/{key}/{id}/comments", async (string key, string id, HttpContext context, CancellationToken cancel) =>
         {
             // Somebody else's record does not exist, also for whoever may not comment: asked before the permission.
-            if (await SeenAsync(context, key, id, d => d.Comments, cancel) is not var (access, record)) return Api.NotFound();
+            if (await SeenAsync(context, key, id, d => d.Comments, cancel) is not var (access, record, isFinal)) return Api.NotFound();
 
             var account = AccessApi.CallerOf(context).Account;
             if (!account.Can(PermissionCatalog.CommentOf(access.Document)))
@@ -100,32 +104,45 @@ public sealed class ConversationApi(
                 }
 
                 var tied = files.Count > 0 ? await attachments.ListAsync(access.Document, record, withInternal: true, cancel) : [];
-                return Api.Ok(Shown(outcome.Comment!, tied, await accounts.NamesAsync(cancel)), StatusCodes.Status201Created);
+                return Api.Ok(
+                    Shown(outcome.Comment!, tied, await accounts.NamesAsync(cancel), MayRemove(context, access, isFinal)),
+                    StatusCodes.Status201Created);
             }
         });
 
         // The files of the record itself; the ones of a comment come with the comment.
         app.MapGet("/api/docs/{key}/{id}/attachments", async (string key, string id, HttpContext context, CancellationToken cancel) =>
         {
-            if (await SeenAsync(context, key, id, d => d.Attachments, cancel) is not var (access, record)) return Api.NotFound();
+            // With "pending=true", the ones whoever asks left waiting for a comment: nobody else is told of them.
+            if (PendingOf(context) is not { } pending) return InvalidPending();
+            if (await SeenAsync(context, key, id, d => d.Attachments && (!pending || d.Comments), cancel) is not var (access, record, isFinal))
+                return Api.NotFound();
 
-            var files = await attachments.ListAsync(access.Document, record, SeesInternal(access), cancel);
+            var files = pending
+                ? await attachments.ListPendingAsync(access.Document, record, AccessApi.CallerOf(context).Account.Id, cancel)
+                : await attachments.ListAsync(access.Document, record, SeesInternal(access), cancel);
             var names = await accounts.NamesAsync(cancel);
-            return Api.Ok(files.Where(file => file.CommentId is null).Select(file => Shown(file, names)));
+            var may = MayRemove(context, access, isFinal);
+            return Api.Ok(files.Where(file => file.CommentId is null).Select(file => Shown(file, names, may)));
         });
 
         // One file per request, in a form. Who it is from and whether it may be added is settled
         // before a byte of the file is read (change 0-3-3, decision 13).
         app.MapPost("/api/docs/{key}/{id}/attachments", async (string key, string id, HttpContext context, CancellationToken cancel) =>
         {
-            var pending = context.Request.Query["pending"] == "true";
+            // Whether it waits is said with "true" or "false": anything else is never taken for "no",
+            // which would leave in sight of everybody a file meant for an internal note.
+            if (PendingOf(context) is not { } pending) return InvalidPending();
             // A file waits for a comment: there is nothing to wait for where the document takes none.
-            if (await SeenAsync(context, key, id, d => d.Attachments && (!pending || d.Comments), cancel) is not var (access, record))
+            if (await SeenAsync(context, key, id, d => d.Attachments && (!pending || d.Comments), cancel) is not var (access, record, isFinal))
                 return Api.NotFound();
 
             var account = AccessApi.CallerOf(context).Account;
             if (!account.Can(PermissionCatalog.CommentOf(access.Document)))
                 return Api.Fail(StatusCodes.Status403Forbidden, "forbidden");
+            // Known before reading: a record that takes nothing is not sent ten megabytes to refuse them.
+            if (isFinal) return Api.Fail(StatusCodes.Status409Conflict, "final");
+            var author = new Author(account.Id, await documents.CompanyIdAsync(cancel));
 
             Upload upload;
             try
@@ -140,11 +157,12 @@ public sealed class ConversationApi(
             if (upload.Refusal == AttachmentRules.TooLarge) return Api.Fail(StatusCodes.Status413PayloadTooLarge, AttachmentRules.TooLarge);
             if (upload.File is not { } file) return Api.Invalid([new FieldError(FileField, upload.Refusal!)]);
 
-            var author = new Author(account.Id, await documents.CompanyIdAsync(cancel));
             var outcome = await attachments.AddAsync(access.Document, record, access.OnlyCreatedBy, author, file, pending, cancel);
             return outcome.Status switch
             {
-                AttachStatus.Done => Api.Ok(Shown(outcome.Attachment!, await accounts.NamesAsync(cancel)), StatusCodes.Status201Created),
+                AttachStatus.Done => Api.Ok(
+                    Shown(outcome.Attachment!, await accounts.NamesAsync(cancel), MayRemove(context, access, isFinal)),
+                    StatusCodes.Status201Created),
                 AttachStatus.Final => Api.Fail(StatusCodes.Status409Conflict, "final"),
                 // Only that there is no room: not how many there are, nor whose.
                 AttachStatus.TooMany => Api.Fail(StatusCodes.Status409Conflict, TooManyAttachments),
@@ -157,7 +175,7 @@ public sealed class ConversationApi(
         app.MapGet("/api/docs/{key}/{id}/attachments/{attachment}", async (
             string key, string id, string attachment, HttpContext context, CancellationToken cancel) =>
         {
-            if (await SeenAsync(context, key, id, d => d.Attachments, cancel) is not var (access, record)
+            if (await SeenAsync(context, key, id, d => d.Attachments, cancel) is not var (access, record, isFinal)
                 || !Guid.TryParse(attachment, out var file)
                 || await attachments.FindAsync(
                     access.Document, record, file, AccessApi.CallerOf(context).Account.Id, SeesInternal(access), cancel) is not var (found, path)
@@ -165,19 +183,21 @@ public sealed class ConversationApi(
                 return Api.NotFound();
 
             context.Response.Headers.XContentTypeOptions = "nosniff";
+            // Should a browser open it all the same, nothing of it runs.
+            context.Response.Headers.ContentSecurityPolicy = "sandbox";
             return Results.File(path, "application/octet-stream", fileDownloadName: found.Name);
         });
 
         app.MapDelete("/api/docs/{key}/{id}/attachments/{attachment}", async (
             string key, string id, string attachment, HttpContext context, CancellationToken cancel) =>
         {
-            if (await SeenAsync(context, key, id, d => d.Attachments, cancel) is not var (access, record)
+            if (await SeenAsync(context, key, id, d => d.Attachments, cancel) is not var (access, record, isFinal)
                 || !Guid.TryParse(attachment, out var file))
                 return Api.NotFound();
 
             var account = AccessApi.CallerOf(context).Account;
             var status = await attachments.RemoveAsync(
-                access.Document, record, access.OnlyCreatedBy, file, account.Id,
+                access.Document, record, access.OnlyCreatedBy, file, new Author(account.Id, await documents.CompanyIdAsync(cancel)),
                 canComment: account.Can(PermissionCatalog.CommentOf(access.Document)),
                 canUpdate: account.Can(PermissionCatalog.UpdateOf(access.Document)),
                 withInternal: SeesInternal(access), cancel);
@@ -196,34 +216,58 @@ public sealed class ConversationApi(
     /// nobody declares, one that does not take it, one the caller cannot read, and a record that
     /// does not exist or is somebody else's: the answer must not tell them apart.
     /// </summary>
-    private async Task<(DocumentsApi.Access Access, Guid Record)?> SeenAsync(
+    private async Task<(DocumentsApi.Access Access, Guid Record, bool IsFinal)?> SeenAsync(
         HttpContext context, string key, string id, Func<DocumentDescription, bool> takes, CancellationToken cancel)
     {
         if (documents.Readable(context, key) is not { } access || !takes(access.Document) || !Guid.TryParse(id, out var record)
-            || await store.GetAsync(access.Document, record, access.OnlyCreatedBy, cancel) is null)
+            || await store.GetAsync(access.Document, record, access.OnlyCreatedBy, cancel) is not { } stored)
             return null;
-        return (access, record);
+        var status = stored.GetValueOrDefault(DocumentModelBuilder.Status) as string;
+        return (access, record, access.Document.States?.Any(state => state.IsFinal && state.Value == status) == true);
+    }
+
+    /// <summary>
+    /// Whether the caller may remove an attachment, so the interface offers it only then: the
+    /// rule <see cref="Attachments.RemoveAsync"/> applies when it is asked to (change 0-3-3,
+    /// decision 11). One still waiting is of whoever left it, whatever the state of the record.
+    /// </summary>
+    private static Func<Attachment, bool> MayRemove(HttpContext context, DocumentsApi.Access access, bool isFinal)
+    {
+        var account = AccessApi.CallerOf(context).Account;
+        var canComment = account.Can(PermissionCatalog.CommentOf(access.Document));
+        var canUpdate = account.Can(PermissionCatalog.UpdateOf(access.Document));
+        return file => !file.IsRemoved
+            && (file.IsPending ? file.CreatedBy == account.Id : !isFinal && (canUpdate || (canComment && file.CreatedBy == account.Id)));
     }
 
     /// <summary>Internal notes are of whoever sees every record of the document, not only its own.</summary>
     private static bool SeesInternal(DocumentsApi.Access access) => access.OnlyCreatedBy is null;
 
+    /// <summary>What "pending" says in the address: absent is no; null when it is neither "true" nor "false".</summary>
+    private static bool? PendingOf(HttpContext context) =>
+        !context.Request.Query.TryGetValue(Pending, out var value) ? false
+        : value.Count == 1 && value[0] is "true" or "false" ? value[0] == "true"
+        : null;
+
+    private static IResult InvalidPending() => Api.Invalid([new FieldError(Pending, DocumentValidator.InvalidType)]);
+
     /// <summary>A comment as it is delivered, with its files: of whoever wrote it, the name and nothing else.</summary>
-    private static object Shown(Comment comment, IReadOnlyList<Attachment> files, IReadOnlyDictionary<Guid, string> names) => new
+    private static object Shown(
+        Comment comment, IReadOnlyList<Attachment> files, IReadOnlyDictionary<Guid, string> names, Func<Attachment, bool> mayRemove) => new
     {
         comment.Id,
         comment.CreatedAt,
         By = names.GetValueOrDefault(comment.CreatedBy),
         comment.Body,
         comment.IsInternal,
-        Attachments = files.Where(file => file.CommentId == comment.Id).Select(file => Shown(file, names)),
+        Attachments = files.Where(file => file.CommentId == comment.Id).Select(file => Shown(file, names, mayRemove)),
     };
 
     /// <summary>
     /// An attachment as it is delivered. Of a removed one only the mark stays: who removed it and
     /// when; what it was called is in the change log.
     /// </summary>
-    private static object Shown(Attachment file, IReadOnlyDictionary<Guid, string> names) => new
+    private static object Shown(Attachment file, IReadOnlyDictionary<Guid, string> names, Func<Attachment, bool> mayRemove) => new
     {
         file.Id,
         Name = file.IsRemoved ? null : file.Name,
@@ -233,5 +277,6 @@ public sealed class ConversationApi(
         file.IsRemoved,
         file.RemovedAt,
         RemovedBy = file.RemovedBy is { } remover ? names.GetValueOrDefault(remover) : null,
+        CanRemove = mayRemove(file),
     };
 }

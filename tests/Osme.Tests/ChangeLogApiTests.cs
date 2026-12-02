@@ -102,7 +102,7 @@ public class ChangeLogApiTests
         // Of whoever made the change, the name and nothing else of the account.
         Assert.DoesNotContain("\"admin\"", entries.GetRawText());
         Assert.All(entries.EnumerateArray(), e => Assert.Equal(
-            ["action", "by", "changes", "id", "occurredAt"], e.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)));
+            ["action", "by", "changes", "id", "isInternal", "occurredAt"], e.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)));
     }
 
     [Fact]

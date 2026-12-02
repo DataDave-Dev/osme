@@ -4,16 +4,16 @@ import { useEffect, useState } from 'react'
 export type Load<T> = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: T }
 
 /** Runs `load` whenever `key` changes, and again on `retry`. */
-export function useLoad<T>(key: string, load: () => Promise<T>): { state: Load<T>; retry: () => void } {
+export function useLoad<T>(key: string, load: () => Promise<T>, family?: string): { state: Load<T>; retry: () => void } {
   const [attempt, setAttempt] = useState(0)
   const request = `${attempt}:${key}`
-  const [settled, setSettled] = useState<{ request: string; state: Load<T> }>()
+  const [settled, setSettled] = useState<{ request: string; family?: string; state: Load<T> }>()
 
   useEffect(() => {
     let current = true
     load().then(
-      (data) => current && setSettled({ request, state: { status: 'ready', data } }),
-      (error: unknown) => current && setSettled({ request, state: { status: 'error', error } }),
+      (data) => current && setSettled({ request, family, state: { status: 'ready', data } }),
+      (error: unknown) => current && setSettled({ request, family, state: { status: 'error', error } }),
     )
     return () => {
       current = false
@@ -23,6 +23,9 @@ export function useLoad<T>(key: string, load: () => Promise<T>): { state: Load<T
   }, [request])
 
   // An answer to an earlier request is not an answer to this one.
-  const state: Load<T> = settled?.request === request ? settled.state : { status: 'loading' }
+  // Unless both are of the same family: then what was shown stays while the new answer travels,
+  // so the screen does not jump nor lose the cursor each time the same thing is asked again.
+  const stays = family !== undefined && settled?.family === family && settled.state.status === 'ready'
+  const state: Load<T> = settled?.request === request || stays ? settled!.state : { status: 'loading' }
   return { state, retry: () => setAttempt((n) => n + 1) }
 }

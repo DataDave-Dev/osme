@@ -482,3 +482,109 @@ test('a short history says nothing of a limit', async () => {
   expect(await screen.findByText('Title: Paint the door')).toBeInTheDocument()
   expect(screen.queryByText(/movimientos más recientes/)).not.toBeInTheDocument()
 })
+
+// ---- The conversation in the timeline (change 0-3-3, decisions 4, 20 and 25) ----
+
+const COMMENTS = 'GET /api/docs/sample.order/1/comments'
+const talked: DocumentDescription = { ...order, comments: true, canReadHistory: true }
+const said = (over: Record<string, unknown> = {}) => ({
+  id: 'c1', createdAt: '2026-11-27T18:00:00Z', by: 'Cleo Client', body: 'It still fails', isInternal: false, attachments: [], ...over,
+})
+const talk = (items: unknown[], hasMore = false) => ok({ items, hasMore })
+const lines = (timeline: HTMLElement) => [...timeline.querySelectorAll<HTMLElement>('.activity > li')]
+
+test('comments and history go in one timeline by date, and the box of a comment stands for its movement', async () => {
+  const logged = [
+    movements[0],
+    { id: 'h4', occurredAt: '2026-11-27T19:00:00Z', action: 'detach', by: 'Cleo Client', changes: [{ field: 'attachment', label: 'Adjunto', old: 'door.png (47 KB)', new: null }] },
+    { id: 'h3', occurredAt: '2026-11-27T18:00:00Z', action: 'comment', by: 'Cleo Client', changes: [{ field: 'comment', label: 'Comentario', old: null, new: 'Público' }] },
+    { id: 'h5', occurredAt: '2026-11-27T17:00:00Z', action: 'attach', by: 'Cleo Client', changes: [{ field: 'attachment', label: 'Adjunto', old: null, new: 'door.png (47 KB)' }] },
+    movements[1],
+  ]
+  open('#/sample.order/1', { [RECORD]: ok(an({ status: 'sent', version: 2 })), [HISTORY]: ok(logged), [COMMENTS]: talk([said()]) }, talked)
+
+  const timeline = await screen.findByRole('region', { name: 'Conversación' })
+  await within(timeline).findByText('It still fails')
+  const [changed, removed, comment, added, created] = lines(timeline)
+
+  expect(lines(timeline)).toHaveLength(5)
+  expect(changed).toHaveTextContent('Status: Draft → Sent')
+  expect(within(removed!).getByText('Adjunto quitado')).toBeInTheDocument()
+  expect(removed).toHaveTextContent('Adjunto: door.png (47 KB)')
+  expect(comment).toHaveTextContent('Cleo Client')
+  expect(comment).toHaveTextContent('It still fails')
+  expect(within(comment!).getByText('Comentario')).toBeInTheDocument()
+  expect(comment!.querySelector('time')).toHaveAttribute('datetime', '2026-11-27T18:00:00Z')
+  expect(within(added!).getByText('Adjunto')).toBeInTheDocument()
+  expect(added).toHaveTextContent('Adjunto: door.png (47 KB)')
+  expect(created).toHaveTextContent('Title: Paint the door')
+  // The comment is said once: its movement of the change log is not drawn.
+  expect(timeline).not.toHaveTextContent('Público')
+  for (const icon of timeline.querySelectorAll('svg')) expect(icon).toHaveAttribute('aria-hidden', 'true')
+})
+
+test('without the permission to read the history the timeline holds only the comments, and the history is never asked for', async () => {
+  const fetchMock = open(
+    '#/sample.order/1',
+    { [RECORD]: ok(an()), [HISTORY]: ok(movements), [COMMENTS]: talk([said()]) },
+    { ...talked, canReadHistory: false },
+  )
+
+  const timeline = await screen.findByRole('region', { name: 'Conversación' })
+  expect(await within(timeline).findByText('It still fails')).toBeInTheDocument()
+  expect(lines(timeline)).toHaveLength(1)
+  expect(timeline).not.toHaveTextContent('Alta')
+  expect(asked(fetchMock, '/api/docs/sample.order/1/history')).toBe(0)
+})
+
+test('an internal note carries its tag in words, and its lock says nothing to a screen reader', async () => {
+  open('#/sample.order/1', {
+    [RECORD]: ok(an()), [HISTORY]: ok([]),
+    [COMMENTS]: talk([said({ id: 'c2', body: 'Between us', isInternal: true, createdAt: '2026-11-27T19:00:00Z' }), said()]),
+  }, talked)
+
+  const timeline = await screen.findByRole('region', { name: 'Conversación' })
+  await within(timeline).findByText('Between us')
+  const [note, comment] = lines(timeline)
+
+  const tag = within(note!).getByText('Nota interna').closest('.tag')
+  expect(tag).toHaveClass('warning')
+  expect(tag!.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  expect(note).toHaveClass('internal')
+  expect(comment).not.toHaveClass('internal')
+  expect(within(comment!).queryByText('Nota interna')).not.toBeInTheDocument()
+})
+
+test('the text of a comment is shown as written: no markup is drawn and no address becomes a link', async () => {
+  const body = '<b>bold</b> <img src=x onerror=alert(1)> https://example.com\nsecond line'
+  open('#/sample.order/1', { [RECORD]: ok(an()), [HISTORY]: ok([]), [COMMENTS]: talk([said({ body })]) }, talked)
+
+  const timeline = await screen.findByRole('region', { name: 'Conversación' })
+  await waitFor(() => expect(timeline.querySelector('.comment-text')).not.toBeNull())
+  const text = timeline.querySelector('.comment-text')!
+
+  expect(text.textContent).toBe(body)
+  expect(text.querySelector('b, img, a')).toBeNull()
+})
+
+test('a conversation that has more comments than the ones delivered says so, and a short one does not', async () => {
+  open('#/sample.order/1', { [RECORD]: ok(an()), [HISTORY]: ok([]), [COMMENTS]: talk([said()], true) }, talked)
+  expect(await screen.findByText('Se muestran los 200 comentarios más recientes.')).toBeInTheDocument()
+})
+
+test('a short conversation says nothing of a limit', async () => {
+  open('#/sample.order/1', { [RECORD]: ok(an()), [HISTORY]: ok([]), [COMMENTS]: talk([said()]) }, talked)
+  expect(await screen.findByText('It still fails')).toBeInTheDocument()
+  expect(screen.queryByText(/comentarios más recientes/)).not.toBeInTheDocument()
+})
+
+test('a document that takes no comments shows no conversation nor a box to comment, and never asks for comments', async () => {
+  const fetchMock = open('#/sample.order/1', { [RECORD]: ok(an()), [HISTORY]: ok(movements), [COMMENTS]: talk([said()]) }, { ...order, canReadHistory: true, canComment: true })
+
+  expect(await screen.findByRole('region', { name: 'Historial' })).toBeInTheDocument()
+  expect(await screen.findByText('Title: Paint the door')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Conversación' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: 'Comentario' })).not.toBeInTheDocument()
+  expect(screen.queryByText('It still fails')).not.toBeInTheDocument()
+  expect(asked(fetchMock, '/api/docs/sample.order/1/comments')).toBe(0)
+})

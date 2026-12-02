@@ -1,15 +1,30 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { expect } from '@playwright/test'
+import { type BrowserContext, expect } from '@playwright/test'
 import { administrator, raiseTicket, REQUIRED, sentToServer, signIn, test } from './support.ts'
 
-// The administrator is the one access.spec.ts leaves after the initial setup.
+// The administrator is the one access.spec.ts leaves after the initial setup. It signs in once for
+// the whole file and every test starts from that session: the server lets ten sign-ins a minute
+// through from one address, and these files together are at that.
+let session: Awaited<ReturnType<BrowserContext['storageState']>>
+
+test.beforeAll(async ({ browser }, info) => {
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL, ignoreHTTPSErrors: true })
+  await signIn(await context.newPage(), administrator.username, administrator.password)
+  session = await context.storageState()
+  await context.close()
+})
+
+// Playwright reads what a fixture needs from this first parameter, which must be written as a pattern.
+// oxlint-disable-next-line no-empty-pattern
+test.use({ storageState: async ({}, provide) => provide(session) })
+
 test.beforeEach(async ({ page }) => {
-  await signIn(page, administrator.username, administrator.password)
+  await page.goto('/')
   // Once inside, the application takes itself to its first screen: wait for that before going anywhere.
   await expect(page).toHaveURL(/#\/itdesk\.ticket$/)
 })
 
-test('a ticket raised in the browser shows up on top of the list', async ({ page }) => {
+test('a ticket raised in the browser opens its detail, and shows up on top of the list', async ({ page }) => {
   const title = `No imprime la impresora ${Date.now()}`
 
   await page.goto('/#/itdesk.ticket')
@@ -21,13 +36,19 @@ test('a ticket raised in the browser shows up on top of the list', async ({ page
   await page.getByLabel('Descripción').fill('Desde ayer no sale nada por la bandeja 2.')
   await page.getByRole('button', { name: 'Guardar' }).click()
 
+  // Saving opens the ticket just raised, with the way back to the list in sight (change 0-3-3).
+  await expect(page).toHaveURL(/#\/itdesk\.ticket\/[0-9a-f-]{36}$/)
+  await expect(page.locator('dl.record')).toContainText(title)
+  await expect(page.locator('dl.record')).toContainText('Desde ayer no sale nada por la bandeja 2.')
+  await page.getByRole('link', { name: 'Volver a la lista' }).click()
+
   const firstRow = page.getByRole('row').nth(1)
   await expect(firstRow).toContainText(title)
   await expect(firstRow).toContainText('Normal')
   await expect(firstRow.locator('time')).toBeVisible()
 
   await firstRow.getByRole('link', { name: title }).click()
-  await expect(page.getByText('Desde ayer no sale nada por la bandeja 2.')).toBeVisible()
+  await expect(page.locator('dl.record')).toContainText('Desde ayer no sale nada por la bandeja 2.')
 })
 
 test('a ticket without a title is not saved and the title is marked as required', async ({ page }) => {
@@ -45,13 +66,13 @@ test('a ticket without a title is not saved and the title is marked as required'
   expect(sent).toEqual([])
 })
 
-// One test and one sign-in for the whole attention of a ticket: the server lets ten sign-ins a
-// minute through from one address, and these files together are at that.
+// One test for the whole attention of a ticket.
 test('a ticket is taken, started, resolved with its solution and closed, and a stale screen is told so', async ({ page, context }) => {
   const title = `Sin red en contabilidad ${Date.now()}`
   const me = `${administrator.givenName} ${administrator.firstSurname}`
   const record = page.locator('dl.record')
-  const history = page.getByRole('region', { name: 'Historial' })
+  // A ticket is talked over: its history and its comments are one timeline (change 0-3-3).
+  const history = page.getByRole('region', { name: 'Conversación' })
 
   // Whoever raises a ticket is not asked for its solution: that comes when it is resolved.
   await page.goto('/#/itdesk.ticket/new')

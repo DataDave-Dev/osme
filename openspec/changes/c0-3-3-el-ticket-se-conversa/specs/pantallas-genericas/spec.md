@@ -134,6 +134,29 @@ La interfaz NO SHALL enviar un comentario sin texto y sin adjuntos: SHALL decirl
 - **WHEN** se oprime "Comentar" dos veces seguidas
 - **THEN** se publica un solo comentario
 
+#### Scenario: Comentar con una subida en curso
+- **WHEN** la persona pulsa comentar mientras un archivo elegido en la caja sigue subiendo
+- **THEN** no se envía nada y junto a la caja se lee que espere a que terminen de subir
+- **AND** lo escrito se conserva y el área de texto no se marca como inválida
+- **AND** el aviso se retira cuando termina la última subida
+
+#### Scenario: Un archivo llega mientras viaja el comentario
+- **WHEN** un archivo termina de subir después de enviado el comentario y antes de su respuesta
+- **THEN** al publicarse el comentario ese archivo sigue en la caja, para el siguiente
+
+#### Scenario: Archivos en espera al volver a abrir
+- **WHEN** la persona abre un registro donde había dejado archivos en espera
+- **THEN** la caja los muestra, para enviarlos o quitarlos
+
+#### Scenario: Descartar un archivo que ya no está
+- **WHEN** la persona quita de la caja un archivo en espera que el servidor ya no tiene
+- **THEN** sale de la caja sin aviso de error
+- **AND** el cursor queda en "Adjuntar" de la caja
+
+#### Scenario: Dos envíos en el mismo instante
+- **WHEN** el formulario de la caja se envía dos veces antes de que la pantalla se actualice
+- **THEN** se publica un solo comentario
+
 ### Requirement: Los adjuntos se suben, se descargan y se quitan desde el detalle
 
 En el detalle de un registro de un documento que admite adjuntos, la interfaz SHALL mostrar bajo los datos una sección "Adjuntos" con cada adjunto del registro: su nombre, su tamaño, quién lo subió y cuándo, y la forma de descargarlo. Los adjuntos de un comentario SHALL verse dentro de su recuadro. Descargar SHALL guardar el archivo; la interfaz NO SHALL mostrar el contenido de un adjunto dentro de una pantalla del sistema.
@@ -171,3 +194,51 @@ Donde hubo un adjunto que se quitó, la interfaz SHALL decir "Adjunto quitado", 
 #### Scenario: Documento sin adjuntos
 - **WHEN** se abre un registro de un documento que no admite adjuntos
 - **THEN** el detalle no muestra la sección "Adjuntos" ni la acción "Adjuntar"
+
+#### Scenario: Archivo de más de 10 MB
+- **WHEN** la persona elige un archivo de más de 10 MB
+- **THEN** no se envía y queda nombrado con el motivo
+- **AND** el aviso va dentro de un elemento de la lista, que sigue siéndolo
+
+#### Scenario: El cursor tras quitar
+- **WHEN** la persona quita un adjunto con el teclado
+- **THEN** el cursor queda en el renglón "Adjunto quitado" que toma su lugar
+
+#### Scenario: Recargar no borra lo que se ve
+- **WHEN** un cambio pide de nuevo los adjuntos y la conversación
+- **THEN** lo que se mostraba sigue a la vista hasta que llega la respuesta, sin aviso de carga
+
+#### Scenario: El mismo aviso dos veces
+- **WHEN** dos cambios seguidos anuncian el mismo texto
+- **THEN** el segundo se anuncia como uno nuevo
+- **AND** la región que anuncia es la misma de antes; lo nuevo es su contenido
+
+#### Scenario: Quitar dos veces el mismo adjunto
+- **WHEN** la persona pulsa quitar sobre un adjunto que el servidor ya no tiene
+- **THEN** queda como quitado y no se dice que falló
+
+#### Scenario: Lista de archivos en espera que llega tarde
+- **WHEN** la lista de archivos en espera llega después de publicado un comentario y trae un archivo que viajó con él
+- **THEN** ese archivo no vuelve a la caja
+
+#### Scenario: Descartar mientras nada más puede enviarse
+- **WHEN** un archivo de la caja se está descartando
+- **THEN** comentar y los demás quitar de la caja se muestran desactivados y no hacen nada hasta que termina
+- **AND** el botón que tenía el cursor lo conserva
+
+#### Scenario: Quitar de la caja mientras viaja un comentario
+- **WHEN** la persona pulsa quitar sobre un archivo de la caja mientras su comentario viaja
+- **THEN** no se envía nada y el botón conserva el cursor
+
+#### Scenario: Lista tardía con un archivo descartado
+- **WHEN** la lista de archivos en espera llega después de descartado uno y todavía lo trae
+- **THEN** ese archivo no vuelve a la caja
+
+#### Scenario: Descartar un archivo de la caja falla
+- **WHEN** descartar un archivo de la caja no se puede
+- **THEN** se dice junto a la caja y el archivo se queda
+- **AND** el área de texto no se marca como inválida
+
+#### Scenario: El cursor no vuelve al renglón quitado
+- **WHEN** tras quitar un adjunto la lista se vuelve a pedir por otra cosa
+- **THEN** el cursor se queda donde la persona lo puso

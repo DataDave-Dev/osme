@@ -56,6 +56,26 @@ Adjuntar NO SHALL cambiar la versión ni la fecha de modificación del registro.
 - **THEN** se rechaza diciendo que el registro ya no admite cambios
 - **AND** no se guarda ningún archivo
 
+#### Scenario: El estado final se responde sin leer el archivo
+- **WHEN** llega un archivo para un registro en estado final
+- **THEN** se rechaza por estado final antes de leerlo, sea del tamaño que sea
+- **AND** no queda ningún archivo guardado
+
+#### Scenario: El disco no recibe el archivo
+- **WHEN** el archivo de una subida no se puede escribir en el disco del servidor
+- **THEN** se responde como error del servidor, no como cuerpo inválido
+- **AND** el fallo queda en el registro del servidor
+
+#### Scenario: Formulario roto después del archivo
+- **WHEN** el archivo llega entero y lo que viene después en el formulario no termina
+- **THEN** se rechaza como cuerpo inválido
+- **AND** no queda ningún archivo guardado, tampoco temporal
+
+#### Scenario: Decir si espera con otra cosa que sí o no
+- **WHEN** la subida dice si el archivo queda en espera con un valor que no es `true` ni `false`
+- **THEN** se rechaza señalando ese parámetro
+- **AND** el archivo no queda en el registro ni en espera
+
 ### Requirement: Solo se aceptan archivos de hasta 10 MB y de los tipos permitidos
 
 El sistema SHALL aceptar solo archivos de entre 1 byte y 10 MB cuya extensión sea una de las permitidas, sin distinguir mayúsculas: jpg, jpeg, png, gif, webp, pdf, txt, csv, log, docx, xlsx y zip.
@@ -121,6 +141,32 @@ Todo rechazo SHALL decir su motivo y NO SHALL dejar ningún archivo guardado.
 - **WHEN** se suben al mismo registro dos archivos distintos llamados `captura.png`
 - **THEN** se guardan los dos y cada uno se descarga con su propio contenido
 
+#### Scenario: Nombre con caracteres que engañan
+- **WHEN** el nombre trae un control de dirección (U+202A a U+202E, U+2066 a U+2069, U+061C), un invisible sin uso ortográfico (U+200B, U+2060, U+FEFF, U+180E, U+2061 a U+2064, U+FFF9 a U+FFFB, U+115F, U+1160, U+3164), un separador de línea o de párrafo (U+2028, U+2029), un carácter "tag" (U+E0001 a U+E007F) o la mitad suelta de un par
+- **THEN** se rechaza por nombre inválido
+
+#### Scenario: Nombre con los invisibles que una escritura necesita
+- **WHEN** el nombre trae U+200C, U+200D, U+00AD, U+200E o U+200F, como en persa o en un emoji compuesto
+- **THEN** se acepta y se conserva tal como llegó
+
+#### Scenario: Marca de fin de índice dentro del comentario
+- **WHEN** un docx válido trae en el comentario de su zip la marca de fin de índice
+- **THEN** se acepta: el fin que cuenta es el que cuadra con el final del archivo
+
+#### Scenario: Documento de oficina con algo añadido al final
+- **WHEN** un docx válido trae bytes añadidos después de su zip
+- **THEN** se acepta: sin una marca que cuadre con el final, vale la última
+
+#### Scenario: Dos servidores sobre la misma carpeta de datos
+- **WHEN** un servidor arranca sobre una carpeta de datos que otro servidor en marcha ya tiene
+- **THEN** no arranca y dice cuál es la carpeta
+- **AND** no escribe ni borra nada en ella
+
+#### Scenario: Documento de oficina con demasiadas entradas
+- **WHEN** un docx o un xlsx trae más de 2 000 entradas
+- **THEN** se rechaza porque el contenido no corresponde
+- **AND** uno con 2 000 exactas que trae su parte principal se acepta
+
 ### Requirement: Un registro y un comentario tienen un tope de adjuntos
 
 El sistema SHALL aceptar como mucho 20 adjuntos por registro, contando los del registro, los de sus comentarios, los de sus notas internas y los que están en espera de publicarse; y como mucho 5 por comentario. Un adjunto quitado NO SHALL contar.
@@ -145,6 +191,12 @@ Al llegar al tope el sistema SHALL rechazar la subida diciendo que el tope se al
 - **WHEN** un registro tiene 20 adjuntos, 5 de ellos en una nota interna, y la cuenta que lo creó, con alcance a los propios, sube otro
 - **THEN** se rechaza porque el tope se alcanzó
 - **AND** la respuesta no dice cuántos adjuntos hay ni nombra ninguno
+
+#### Scenario: Cien archivos en la vida del registro
+- **WHEN** entre vigentes, en espera y quitados un registro ya suma 100 archivos y llega otro, para el registro o en espera
+- **THEN** se rechaza por tope de adjuntos
+- **AND** con 99 todavía se acepta
+- **AND** quitar uno no se impide ni hace lugar
 
 ### Requirement: Los adjuntos de un comentario se suben antes de publicarlo
 
@@ -190,6 +242,11 @@ El sistema SHALL borrar el adjunto en espera, con su archivo, que lleve 24 horas
 - **THEN** el adjunto y su archivo dejan de existir
 - **AND** deja de contar para el tope del registro
 
+#### Scenario: Quien dejó archivos en espera los recupera
+- **WHEN** una cuenta pide los archivos que dejó en espera en un registro que ve
+- **THEN** recibe solo los suyos de ese registro, los más antiguos primero, con la forma de todo adjunto
+- **AND** no recibe los de otra cuenta, los de otro registro, los ya publicados ni los descartados
+
 ### Requirement: Un adjunto se descarga con el permiso de ver su registro, siempre como archivo
 
 El sistema SHALL entregar el contenido de un adjunto a las cuentas que pueden ver su registro. Toda descarga SHALL responder como un archivo genérico para guardar, con su nombre original y la orden de no adivinar su tipo; el sistema NO SHALL entregar un adjunto de forma que el navegador lo muestre o lo ejecute dentro del sistema.
@@ -227,6 +284,10 @@ El sistema NO SHALL entregar el contenido de un adjunto por ninguna otra direcci
 #### Scenario: El archivo no se alcanza por otra dirección
 - **WHEN** alguien con sesión pide el archivo de un adjunto por una dirección que no es su descarga
 - **THEN** no lo recibe
+
+#### Scenario: La descarga no ejecuta nada
+- **WHEN** se descarga cualquier adjunto
+- **THEN** la respuesta lleva además la política de contenido `sandbox`
 
 ### Requirement: Un adjunto se quita y deja rastro
 

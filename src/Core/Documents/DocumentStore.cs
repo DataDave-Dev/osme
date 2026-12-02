@@ -35,24 +35,8 @@ public delegate ValueTask<IReadOnlyDictionary<string, string?>?> DecideChanges(
 /// </summary>
 public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clock = null)
 {
-    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
-    private readonly Lock _instants = new();
-    private DateTimeOffset _last;
-
-    /// <summary>
-    /// The instant of a creation or a change: the one of the clock, and always after the one
-    /// before, so that "newest first" never depends on two of them falling on the same instant.
-    /// </summary>
-    private DateTimeOffset Now()
-    {
-        lock (_instants)
-        {
-            var now = _clock.GetUtcNow();
-            // PostgreSQL keeps microseconds: ten ticks is the smallest step it tells apart.
-            _last = now > _last ? now : _last.AddTicks(10);
-            return _last;
-        }
-    }
+    // Every instant after the one before: "newest first" never depends on two of them falling together.
+    private readonly OrderedClock _clock = OrderedClock.Over(clock);
 
     // ponytail: fixed cap, newest first. Filters, sorting and paging arrive when a screen asks for them.
     private const int ListLimit = 100;
@@ -131,7 +115,7 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         CancellationToken cancel = default)
     {
         var fields = Declared(document).ToList();
-        var now = Now();
+        var now = _clock.GetUtcNow();
         var id = Guid.CreateVersion7(now);
 
         var columns = string.Join(", ", fields.Select(f => Quote(f.Name)));
@@ -204,7 +188,7 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
             await using var update = new NpgsqlCommand(
                 $"UPDATE {Table(document)} SET updated_at = $2, updated_by = $3, version = version + 1{assignments} WHERE id = $1",
                 connection, transaction);
-            var now = Now();
+            var now = _clock.GetUtcNow();
             update.Parameters.AddWithValue(id);
             update.Parameters.AddWithValue(now);
             update.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = (object?)author?.UserAccountId ?? DBNull.Value });

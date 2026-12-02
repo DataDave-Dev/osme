@@ -21,6 +21,17 @@ public sealed class TestClock : TimeProvider
         foreach (var timer in due) timer.Fire(Now);
     }
 
+    /// <summary>
+    /// Moves the clock forward to a whole second, about <paramref name="time"/> from now, firing no
+    /// timer: the clock of the server never goes back, and the base keeps microseconds, so only
+    /// then is what was stored exactly what the clock said.
+    /// </summary>
+    public DateTimeOffset MoveToSecond(TimeSpan time)
+    {
+        var later = Now + time;
+        return Now = later.AddTicks(-(later.Ticks % TimeSpan.TicksPerSecond));
+    }
+
     // Nothing here waits for real time: a timer only fires when the test moves the clock.
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {

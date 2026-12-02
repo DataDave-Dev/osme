@@ -50,6 +50,13 @@ public sealed class Attachments : IDisposable
 
     public const int MaxPerComment = 5;
 
+    /// <summary>
+    /// How many files a record takes in all its life, the removed ones counted: adding and
+    /// removing over and over does not fill the table, and there are never more removed ones than
+    /// this (change 0-3-3, decision 28).
+    /// </summary>
+    public const int MaxEverPerRecord = 100;
+
     /// <summary>How long a file waits for its comment before it is deleted.</summary>
     public static readonly TimeSpan PendingLifetime = TimeSpan.FromHours(24);
 
@@ -63,33 +70,19 @@ public sealed class Attachments : IDisposable
 
     private readonly NpgsqlDataSource _dataSource;
     private readonly string _folder;
-    private readonly TimeProvider _clock;
+    private readonly OrderedClock _clock;
     private readonly ILogger _logger;
-    private readonly Lock _instants = new();
-    private DateTimeOffset _last;
     private ITimer? _timer;
     private Task _cleaning = Task.CompletedTask;
 
     public Attachments(NpgsqlDataSource dataSource, string folder, TimeProvider? clock, ILogger logger)
     {
-        (_dataSource, _folder, _clock, _logger) = (dataSource, Path.GetFullPath(folder), clock ?? TimeProvider.System, logger);
+        (_dataSource, _folder, _clock, _logger) = (dataSource, Path.GetFullPath(folder), OrderedClock.Over(clock), logger);
         Directory.CreateDirectory(_folder);
     }
 
     /// <summary>The cleaning under way, if any: what a test waits for after moving the clock.</summary>
     public Task Idle => _cleaning;
-
-    /// <summary>The instant of the clock, and always after the one before, so the order of arrival is the order kept.</summary>
-    private DateTimeOffset Now()
-    {
-        lock (_instants)
-        {
-            var now = _clock.GetUtcNow();
-            // PostgreSQL keeps microseconds: ten ticks is the smallest step it tells apart.
-            _last = now > _last ? now : _last.AddTicks(10);
-            return _last;
-        }
-    }
 
     /// <summary>Where a file is written while it arrives: inside the folder, so that keeping it is only a change of name.</summary>
     public string NewTemporaryPath() => Path.Combine(_folder, TemporaryPrefix + Guid.NewGuid().ToString("N"));
@@ -128,6 +121,22 @@ public sealed class Attachments : IDisposable
     /// </summary>
     private async Task SweepAsync(CancellationToken cancel)
     {
+        // What was arriving when a server stopped is of no attachment, whatever the base says.
+        foreach (var file in Directory.EnumerateFiles(_folder, TemporaryPrefix + "*"))
+        {
+            _logger.LogWarning("Deleted {File}: an upload cut short", Path.GetFileName(file));
+            Delete(file);
+        }
+        // A base that knows no attachment at all is not the one of this folder, or is new: either
+        // way the rest of these files are not its to delete (change 0-3-3, decisions 27 and 28).
+        await using (var any = _dataSource.CreateCommand("SELECT EXISTS (SELECT 1 FROM core.attachment)"))
+            if (!(bool)(await any.ExecuteScalarAsync(cancel))!)
+            {
+                if (Directory.EnumerateFiles(_folder).Any())
+                    _logger.LogWarning("The folder of attachments has files and the database knows no attachment: they were left alone");
+                return;
+            }
+
         var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         await using (var list = _dataSource.CreateCommand("SELECT id FROM core.attachment WHERE removed_at IS NULL"))
         await using (var reader = await list.ExecuteReaderAsync(cancel))
@@ -175,10 +184,11 @@ public sealed class Attachments : IDisposable
                 case null: return new AttachOutcome(AttachStatus.NotFound);
                 case true: return new AttachOutcome(AttachStatus.Final);
             }
-            if (await CountAsync(connection, transaction, document, recordId, cancel) >= MaxPerRecord)
+            if (await CountAsync(connection, transaction, document, recordId, cancel) >= MaxPerRecord
+                || await CountEverAsync(connection, transaction, document, recordId, cancel) >= MaxEverPerRecord)
                 return new AttachOutcome(AttachStatus.TooMany);
 
-            var now = Now();
+            var now = _clock.GetUtcNow();
             var attachment = new Attachment(
                 Guid.CreateVersion7(now), null, file.Name, file.ContentType, file.Size, now, author.UserAccountId, pending, null, null);
             await using (var insert = new NpgsqlCommand("""
@@ -200,12 +210,26 @@ public sealed class Attachments : IDisposable
                 insert.Parameters.AddWithValue(author.UserAccountId);
                 await insert.ExecuteNonQueryAsync(cancel);
             }
+            // One waiting leaves nothing in the log until its comment is published (change 0-3-3, decision 9).
+            if (!pending)
+                await ChangeLog.AppendAttachmentAsync(
+                    connection, transaction, document, recordId, removed: false, file.Name, file.Size, isInternal: false, author, now, cancel);
 
             // The file takes its name before the row is confirmed: a row never names a file that is
             // not there. If the row is lost after this, the start of the server clears the file.
             kept = PathOf(attachment.Id);
             File.Move(file.TemporaryPath, kept);
-            await transaction.CommitAsync(cancel);
+            try
+            {
+                await transaction.CommitAsync(cancel);
+            }
+            catch (Exception failure) when (failure is not PostgresException)
+            {
+                // The connection broke while confirming: the row may be there. The file stays, so
+                // that a row never names a file that is gone; if the row is not, the start clears it.
+                kept = null;
+                throw;
+            }
             kept = null;
             return new AttachOutcome(AttachStatus.Done, attachment);
         }
@@ -235,24 +259,40 @@ public sealed class Attachments : IDisposable
         return (long)(await count.ExecuteScalarAsync(cancel))!;
     }
 
+    /// <summary>In force, waiting and removed: every row the record has. Asked with the turn of <see cref="CountAsync"/> taken.</summary>
+    private static async Task<long> CountEverAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription document, Guid recordId, CancellationToken cancel)
+    {
+        await using var count = new NpgsqlCommand(
+            "SELECT count(*) FROM core.attachment WHERE document_key = $1 AND record_id = $2", connection, transaction);
+        count.Parameters.AddWithValue(document.Key);
+        count.Parameters.AddWithValue(recordId);
+        return (long)(await count.ExecuteScalarAsync(cancel))!;
+    }
+
     /// <summary>
     /// Ties to a comment the files its author left waiting in that record, in the transaction
-    /// that publishes it. False, tying none, unless every one of them is exactly that.
+    /// that publishes it. Null, tying none, unless every one of them is exactly that; otherwise
+    /// the name and the size of each, in the order they were named.
     /// </summary>
-    internal static async Task<bool> TieAsync(
+    internal static async Task<List<(string Name, long Size)>?> TieAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription document, Guid recordId, Guid commentId,
         IReadOnlyList<Guid> ids, Guid author, CancellationToken cancel)
     {
         await using var tie = new NpgsqlCommand("""
             UPDATE core.attachment SET is_pending = false, comment_id = $1
             WHERE id = ANY($2) AND document_key = $3 AND record_id = $4 AND is_pending AND removed_at IS NULL AND created_by = $5
+            RETURNING id, original_name, size_bytes
             """, connection, transaction);
         tie.Parameters.AddWithValue(commentId);
         tie.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid, Value = ids.ToArray() });
         tie.Parameters.AddWithValue(document.Key);
         tie.Parameters.AddWithValue(recordId);
         tie.Parameters.AddWithValue(author);
-        return await tie.ExecuteNonQueryAsync(cancel) == ids.Count;
+        var tied = new Dictionary<Guid, (string, long)>();
+        await using (var reader = await tie.ExecuteReaderAsync(cancel))
+            while (await reader.ReadAsync(cancel)) tied[reader.GetGuid(0)] = (reader.GetString(1), reader.GetInt64(2));
+        return tied.Count == ids.Count ? [.. ids.Select(id => tied[id])] : null;
     }
 
     /// <summary>
@@ -270,6 +310,25 @@ public sealed class Attachments : IDisposable
             """);
         command.Parameters.AddWithValue(document.Key);
         command.Parameters.AddWithValue(recordId);
+
+        var attachments = new List<Attachment>();
+        await using var reader = await command.ExecuteReaderAsync(cancel);
+        while (await reader.ReadAsync(cancel)) attachments.Add(Read(reader));
+        return attachments;
+    }
+
+    /// <summary>The files an account left waiting in a record, oldest first: only that account is ever told.</summary>
+    public async Task<List<Attachment>> ListPendingAsync(
+        DocumentDescription document, Guid recordId, Guid createdBy, CancellationToken cancel = default)
+    {
+        await using var command = _dataSource.CreateCommand($"""
+            SELECT {Columns} FROM core.attachment a
+            WHERE a.document_key = $1 AND a.record_id = $2 AND a.is_pending AND a.removed_at IS NULL AND a.created_by = $3
+            ORDER BY a.created_at, a.id
+            """);
+        command.Parameters.AddWithValue(document.Key);
+        command.Parameters.AddWithValue(recordId);
+        command.Parameters.AddWithValue(createdBy);
 
         var attachments = new List<Attachment>();
         await using var reader = await command.ExecuteReaderAsync(cancel);
@@ -307,7 +366,7 @@ public sealed class Attachments : IDisposable
     /// One still waiting is discarded whole by whoever left it, and by nobody else.
     /// </summary>
     public async Task<RemoveStatus> RemoveAsync(
-        DocumentDescription document, Guid recordId, Guid? onlyCreatedBy, Guid id, Guid caller, bool canComment, bool canUpdate,
+        DocumentDescription document, Guid recordId, Guid? onlyCreatedBy, Guid id, Author caller, bool canComment, bool canUpdate,
         bool withInternal, CancellationToken cancel = default)
     {
         await using var connection = await _dataSource.OpenConnectionAsync(cancel);
@@ -317,10 +376,13 @@ public sealed class Attachments : IDisposable
             return RemoveStatus.NotFound;
 
         Guid createdBy;
-        bool isPending, isInternal;
+        Guid? commentId;
+        bool isPending;
+        string name;
+        long size;
         await using (var find = new NpgsqlCommand("""
-            SELECT a.created_by, a.is_pending, c.is_internal FROM core.attachment a LEFT JOIN core.comment c ON c.id = a.comment_id
-            WHERE a.id = $1 AND a.document_key = $2 AND a.record_id = $3 AND a.removed_at IS NULL FOR UPDATE OF a
+            SELECT created_by, is_pending, comment_id, original_name, size_bytes FROM core.attachment
+            WHERE id = $1 AND document_key = $2 AND record_id = $3 AND removed_at IS NULL FOR UPDATE
             """, connection, transaction))
         {
             find.Parameters.AddWithValue(id);
@@ -328,22 +390,36 @@ public sealed class Attachments : IDisposable
             find.Parameters.AddWithValue(recordId);
             await using var reader = await find.ExecuteReaderAsync(cancel);
             if (!await reader.ReadAsync(cancel)) return RemoveStatus.NotFound;
-            (createdBy, isPending, isInternal) = (reader.GetGuid(0), reader.GetBoolean(1), !reader.IsDBNull(2) && reader.GetBoolean(2));
+            (createdBy, isPending, commentId) = (reader.GetGuid(0), reader.GetBoolean(1), reader.IsDBNull(2) ? null : reader.GetGuid(2));
+            (name, size) = (reader.GetString(3), reader.GetInt64(4));
+        }
+        // Asked once the row is held: a comment published while this waited for it is already seen,
+        // and the file of an internal note is never taken for a public one.
+        var isInternal = false;
+        if (commentId is { } comment)
+        {
+            await using var note = new NpgsqlCommand("SELECT is_internal FROM core.comment WHERE id = $1", connection, transaction);
+            note.Parameters.AddWithValue(comment);
+            isInternal = await note.ExecuteScalarAsync(cancel) is true;
         }
 
         if (isPending)
         {
             // Nobody else knows it exists, and nothing of it was ever published: it leaves no trace.
-            if (createdBy != caller) return RemoveStatus.NotFound;
+            if (createdBy != caller.UserAccountId) return RemoveStatus.NotFound;
             await ExecuteAsync(connection, transaction, "DELETE FROM core.attachment WHERE id = $1", cancel, id);
         }
         else
         {
             if (isInternal && !withInternal) return RemoveStatus.NotFound;
             if (isFinal) return RemoveStatus.Final;
-            if (!canUpdate && !(canComment && createdBy == caller)) return RemoveStatus.Forbidden;
+            if (!canUpdate && !(canComment && createdBy == caller.UserAccountId)) return RemoveStatus.Forbidden;
+            var now = _clock.GetUtcNow();
             await ExecuteAsync(
-                connection, transaction, "UPDATE core.attachment SET removed_at = $2, removed_by = $3 WHERE id = $1", cancel, id, Now(), caller);
+                connection, transaction, "UPDATE core.attachment SET removed_at = $2, removed_by = $3 WHERE id = $1", cancel,
+                id, now, caller.UserAccountId);
+            await ChangeLog.AppendAttachmentAsync(
+                connection, transaction, document, recordId, removed: true, name, size, isInternal, caller, now, cancel);
         }
 
         await transaction.CommitAsync(cancel);

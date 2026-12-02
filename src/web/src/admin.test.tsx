@@ -592,6 +592,44 @@ test('a document added to the catalog shows up in the editor without touching th
   expect(screen.getByRole('group', { name: 'Request: Ver' })).toBeInTheDocument()
 })
 
+test('a document that takes a conversation offers the permission to comment, which marks seeing the own ones', async () => {
+  const talking: PermissionCatalog = {
+    ...catalog,
+    packages: [{
+      ...catalog.packages[0]!,
+      documents: [
+        { ...catalog.packages[0]!.documents[0]!, comment: 'sample.request.comment' },
+        { key: 'sample.memo', label: 'Memo', read: 'sample.memo.read', create: 'sample.memo.create', update: 'sample.memo.update', history: 'sample.memo.history', comment: null },
+      ],
+    }],
+  }
+  const fetchMock = open('#/roles/new', {
+    'GET /api/roles': ok([admin]),
+    'GET /api/permissions': ok(talking),
+    'POST /api/roles': ok(role({ permissions: [{ key: 'sample.request.read', scope: 'own' }, { key: 'sample.request.comment', scope: 'all' }] })),
+  })
+
+  await userEvent.type(await screen.findByLabelText('Nombre'), 'Desk')
+  const comment = screen.getByRole('checkbox', { name: /Request: Comentar/ })
+  expect(comment).toHaveAccessibleName(/Comentar exige poder ver, al menos los propios\./)
+  // Nothing to comment in a document that takes no conversation.
+  expect(screen.queryByRole('checkbox', { name: /Memo: Comentar/ })).not.toBeInTheDocument()
+
+  const see = within(screen.getByRole('group', { name: 'Request: Ver' }))
+  await userEvent.click(comment)
+  expect(see.getByRole('radio', { name: 'Solo los propios' })).toBeChecked()
+  // Taking seeing away takes commenting away too.
+  await userEvent.click(see.getByRole('radio', { name: 'No' }))
+  expect(comment).not.toBeChecked()
+  await userEvent.click(comment)
+  await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+  await waitFor(() => expect(window.location.hash).toBe('#/roles/r-own'))
+  expect(sent(fetchMock, 'POST', '/api/roles')).toEqual([
+    { name: 'Desk', permissions: [{ key: 'sample.request.read', scope: 'own' }, { key: 'sample.request.comment', scope: 'all' }] },
+  ])
+})
+
 test('taking seeing away takes creating away', async () => {
   const fetchMock = open('#/roles/r-tech', {
     'GET /api/roles': ok([admin, technician]),

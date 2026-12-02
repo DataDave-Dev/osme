@@ -120,7 +120,7 @@ public class CommentsTests
         await using var server = await Server.StartAsync();
         var agent = await server.AccountAsync("agent", "Agent");
         var id = await CreateAsync(agent);
-        server.App.Clock.Now = new DateTimeOffset(2026, 12, 1, 9, 30, 0, TimeSpan.Zero);
+        server.App.Clock.MoveToSecond(TimeSpan.FromMinutes(30));
 
         var published = await PublishAsync(agent, id, new
         {

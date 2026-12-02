@@ -99,8 +99,10 @@ public class DocumentUpdateTests
             SELECT c.username || '>' || u.username FROM gamma.job j
             JOIN core.user_account c ON c.id = j.created_by JOIN core.user_account u ON u.id = j.updated_by
             """));
-        // The instant of the change is the one of the clock of the server when it was made.
-        Assert.True(await server.Database.ScalarAsync<bool>("SELECT updated_at - created_at >= interval '5 minutes' FROM gamma.job"));
+        // The instant of the change is the one of the clock of the server when it was made. Two things
+        // done at the same instant of the clock are kept microseconds apart, in their order: hence the margin.
+        Assert.True(await server.Database.ScalarAsync<bool>(
+            "SELECT updated_at - created_at >= interval '5 minutes' - interval '1 millisecond' FROM gamma.job"));
     }
 
     [Fact]

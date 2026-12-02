@@ -44,3 +44,4 @@ Una decisión por archivo: qué se decidió, por qué y qué se descartó. Los n
 | 0038 | [Inglés primero en la cara pública de GitHub](0038-ingles-primero-en-github.md) |
 | 0039 | [Edición, bitácora de cambios y estados en el motor de documentos](0039-edicion-bitacora-y-estados.md) |
 | 0040 | [README de portada: capturas, "Por qué OSME" y arranque corto](0040-readme-para-atraer-contribuidores.md) |
+| 0041 | [Comentarios, notas internas y adjuntos como piezas del núcleo](0041-comentarios-y-adjuntos.md) |
