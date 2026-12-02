@@ -179,4 +179,8 @@ public class DocumentModelBuilderTests
     [Fact]
     public void Rejects_a_package_name_that_is_not_a_schema_name() =>
         Assert.Throws<ArgumentException>(() => DocumentModelBuilder.FromType("bad\"; drop", typeof(SampleRequest)));
+
+    [Fact]
+    public void Rejects_an_identifier_that_ends_in_a_new_line() =>
+        Assert.False(DocumentModelBuilder.IsIdentifier("ticket\n"));
 }

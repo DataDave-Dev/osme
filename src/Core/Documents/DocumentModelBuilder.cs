@@ -182,7 +182,8 @@ public static partial class DocumentModelBuilder
             throw new ArgumentException($"{where}: '{value}' is not a valid lowercase snake_case name (max 63 characters).");
     }
 
-    [GeneratedRegex("^[a-z][a-z0-9_]{0,62}$")]
+    // \z and not $: $ also matches before a final line break.
+    [GeneratedRegex(@"^[a-z][a-z0-9_]{0,62}\z")]
     private static partial Regex Identifier();
 
     // \z and not $: $ also matches before a final line break.
