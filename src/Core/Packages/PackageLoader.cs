@@ -142,8 +142,9 @@ public static class PackageLoader
     /// <summary>
     /// The factory roles a package declares. False, with the reason, when one of them is badly
     /// declared: a name that is not an identifier or is repeated, a document that is not the
-    /// package's own, the same document read with two scopes, or creating, changing or reading
-    /// the history without reading.
+    /// package's own, the same document read with two scopes, creating, changing, commenting or
+    /// reading the history without reading, or commenting a document that takes neither comments
+    /// nor attachments.
     /// </summary>
     private static bool TryReadFactoryRoles(
         Candidate package, List<DocumentDescription> documents, out List<FactoryRole> roles, out string problem)
@@ -160,7 +161,7 @@ public static class PackageLoader
             else if (roles.Any(r => r.Name == declared.Name))
                 problem = $"factory role '{declared.Name}' is declared more than once";
             else if (declared.ReadAll.Concat(declared.ReadOwn).Concat(declared.Create).Concat(declared.Update).Concat(declared.History)
-                .FirstOrDefault(d => !own.ContainsKey(d)) is { } foreign)
+                .Concat(declared.Comment).FirstOrDefault(d => !own.ContainsKey(d)) is { } foreign)
                 problem = $"factory role '{declared.Name}' grants document '{foreign}', which package '{name}' does not declare";
             else if (declared.ReadAll.Intersect(declared.ReadOwn).FirstOrDefault() is { } twice)
                 problem = $"factory role '{declared.Name}' reads document '{twice}' with two scopes";
@@ -168,6 +169,10 @@ public static class PackageLoader
                 problem = $"factory role '{declared.Name}' creates document '{blind}' without reading it";
             else if (declared.Update.Concat(declared.History).Except(declared.ReadAll).Except(declared.ReadOwn).FirstOrDefault() is { } unseen)
                 problem = $"factory role '{declared.Name}' changes document '{unseen}' or reads its history without reading it";
+            else if (declared.Comment.Except(declared.ReadAll).Except(declared.ReadOwn).FirstOrDefault() is { } unread)
+                problem = $"factory role '{declared.Name}' comments document '{unread}' without reading it";
+            else if (declared.Comment.FirstOrDefault(d => !own[d].TakesConversation) is { } mute)
+                problem = $"factory role '{declared.Name}' comments document '{mute}', which takes neither comments nor attachments";
             if (problem.Length > 0) return false;
 
             var grants = new List<Grant>();
@@ -176,6 +181,7 @@ public static class PackageLoader
             grants.AddRange(declared.Create.Distinct().Select(d => new Grant(PermissionCatalog.CreateOf(own[d]), Grant.All)));
             grants.AddRange(declared.Update.Distinct().Select(d => new Grant(PermissionCatalog.UpdateOf(own[d]), Grant.All)));
             grants.AddRange(declared.History.Distinct().Select(d => new Grant(PermissionCatalog.HistoryOf(own[d]), Grant.All)));
+            grants.AddRange(declared.Comment.Distinct().Select(d => new Grant(PermissionCatalog.CommentOf(own[d]), Grant.All)));
             roles.Add(new FactoryRole(name, declared.Name, declared.Label, grants));
         }
         return true;

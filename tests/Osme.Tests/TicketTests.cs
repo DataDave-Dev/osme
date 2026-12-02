@@ -72,9 +72,9 @@ public class TicketTests
             WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
             """);
 
-        // The core keeps only its own eight tables; nothing of ItDesk leaks into it.
+        // The core keeps only its own ten tables; nothing of ItDesk leaks into it.
         Assert.Equal(
-            "core.change_log,core.company,core.role,core.role_permission,core.role_user_account,core.session,core.setting,"
+            "core.attachment,core.change_log,core.comment,core.company,core.role,core.role_permission,core.role_user_account,core.session,core.setting,"
             + "core.user_account,itdesk.ticket",
             tables);
     }

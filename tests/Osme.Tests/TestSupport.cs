@@ -25,6 +25,9 @@ public static class Repo
     /// <summary>One package (flow) whose document has states, a field a state requires and a field that points at an account.</summary>
     public static readonly string FlowPackages = Path.Combine(Root, "artifacts", "test-packages", "flow");
 
+    /// <summary>One package (talk) with four documents: one takes comments and attachments, one only comments, one only attachments, one neither.</summary>
+    public static readonly string TalkPackages = Path.Combine(Root, "artifacts", "test-packages", "talk");
+
     private static readonly Lazy<string> Mixed = new(() =>
     {
         var folder = Directory.CreateTempSubdirectory("osme-mixed-packages-").FullName;
@@ -132,6 +135,21 @@ public sealed class OsmeApp(string connectionString, string packagesPath) : WebA
         if (disposing && Directory.Exists(_dataPath)) Directory.Delete(_dataPath, recursive: true);
     }
 
+    /// <summary>Where this server keeps what it writes to disk: its certificate and the attached files.</summary>
+    public string DataPath => _dataPath;
+
+    private Osme.Core.Documents.Attachments? _attachments;
+
+    /// <summary>The attachments of this server, for the tests that clean what waited too long.</summary>
+    public Osme.Core.Documents.Attachments Attachments
+    {
+        get
+        {
+            _ = Server; // starts the server
+            return _attachments!;
+        }
+    }
+
     /// <summary>Everything the server wrote to its log.</summary>
     public CapturingLogger Log { get; } = new();
 
@@ -148,6 +166,7 @@ public sealed class OsmeApp(string connectionString, string packagesPath) : WebA
         {
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton<Osme.Core.Access.SystemPasswordIssued>(password => _temporaryPassword = password);
+            services.AddSingleton<Osme.Core.Documents.AttachmentsStarted>(attachments => _attachments = attachments);
             services.AddSingleton<IStartupFilter>(new RemoteAddressFilter());
         });
     }

@@ -235,6 +235,28 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         : new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)value ?? DBNull.Value };
 
     /// <summary>
+    /// Holds a record for what is added to it without changing it (a comment, an attachment):
+    /// until the transaction ends nobody changes its state. Null when it does not exist or is not
+    /// one <paramref name="onlyCreatedBy"/> created; otherwise, whether it is in a final state.
+    /// </summary>
+    internal static async Task<bool?> HoldAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription document, Guid id, Guid? onlyCreatedBy,
+        CancellationToken cancel)
+    {
+        var hasStates = document.States is not null;
+        await using var hold = new NpgsqlCommand(
+            $"SELECT {(hasStates ? Quote(DocumentModelBuilder.Status) : "NULL::text")} FROM {Table(document)} "
+            + $"WHERE id = $1{(onlyCreatedBy is null ? "" : " AND created_by = $2")} FOR SHARE", connection, transaction);
+        hold.Parameters.AddWithValue(id);
+        if (onlyCreatedBy is { } owner) hold.Parameters.AddWithValue(owner);
+
+        await using var reader = await hold.ExecuteReaderAsync(cancel);
+        if (!await reader.ReadAsync(cancel)) return null;
+        var status = reader.IsDBNull(0) ? null : reader.GetString(0);
+        return document.States?.Any(state => state.IsFinal && state.Value == status) == true;
+    }
+
+    /// <summary>
     /// The record, or null. With <paramref name="onlyCreatedBy"/>, only when that account created it:
     /// somebody else's record is as absent as one that does not exist.
     /// </summary>

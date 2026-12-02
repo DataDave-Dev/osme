@@ -113,7 +113,15 @@ app.MapGet("/api/packages/{name}/{logo}", (string name, string logo, HttpContext
 var changeLog = new ChangeLog(dataSource);
 var changeLogApi = new ChangeLogApi(changeLog, documents, accounts, clock);
 changeLogApi.MapRoutes(app);
-new DocumentsApi(documents, store, setup, changeLog, changeLogApi, accounts).MapRoutes(app);
+var documentsApi = new DocumentsApi(documents, store, setup, changeLog, changeLogApi, accounts);
+documentsApi.MapRoutes(app);
+
+// The files people attach live in the data folder of the installation, never under what is served.
+var attachments = new Attachments(dataSource, Path.Combine(dataPath, "attachments"), clock, app.Logger);
+await attachments.StartAsync(app.Lifetime.ApplicationStopping);
+app.Lifetime.ApplicationStopping.Register(attachments.Dispose);
+app.Services.GetService<AttachmentsStarted>()?.Invoke(attachments);
+new ConversationApi(documentsApi, store, new Comments(dataSource, clock), attachments, accounts).MapRoutes(app);
 
 // Unknown /api routes answer in the same shape as everything else.
 app.Map("/api/{**rest}", () => Api.NotFound());

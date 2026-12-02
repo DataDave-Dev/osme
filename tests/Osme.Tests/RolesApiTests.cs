@@ -72,10 +72,10 @@ public class RolesApiTests
             """
             {"core":["core.users","core.roles","core.access_settings","core.change_log","core.change_log_export"],"packages":[
             {"name":"gamma","label":"Gamma module","documents":[
-            {"key":"gamma.job","label":"Job","read":"gamma.job.read","create":"gamma.job.create","update":"gamma.job.update","history":"gamma.job.history"},
-            {"key":"gamma.report","label":"Report","read":"gamma.report.read","create":"gamma.report.create","update":"gamma.report.update","history":"gamma.report.history"}]},
+            {"key":"gamma.job","label":"Job","read":"gamma.job.read","create":"gamma.job.create","update":"gamma.job.update","history":"gamma.job.history","comment":null},
+            {"key":"gamma.report","label":"Report","read":"gamma.report.read","create":"gamma.report.create","update":"gamma.report.update","history":"gamma.report.history","comment":null}]},
             {"name":"itdesk","label":"TI interno","documents":[
-            {"key":"itdesk.ticket","label":"Ticket","read":"itdesk.ticket.read","create":"itdesk.ticket.create","update":"itdesk.ticket.update","history":"itdesk.ticket.history"}]}]}
+            {"key":"itdesk.ticket","label":"Ticket","read":"itdesk.ticket.read","create":"itdesk.ticket.create","update":"itdesk.ticket.update","history":"itdesk.ticket.history","comment":null}]}]}
             """.ReplaceLineEndings(""),
             body.GetProperty("data").GetRawText());
     }

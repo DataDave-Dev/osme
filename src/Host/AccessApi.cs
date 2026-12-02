@@ -99,7 +99,8 @@ public sealed class AccessApi(InitialSetup setup, Sessions sessions, SignIn sign
                 await Api.Fail(StatusCodes.Status403Forbidden, "invalid_origin").ExecuteAsync(context);
                 return;
             }
-            if (!HttpMethods.IsDelete(method) && !request.HasJsonContentType())
+            // The upload of an attachment is the one write that is a form; it still has to come from here.
+            if (!HttpMethods.IsDelete(method) && !request.HasJsonContentType() && !(Uploads.IsUpload(request) && request.HasFormContentType))
             {
                 await Api.Fail(StatusCodes.Status400BadRequest, "invalid_body").ExecuteAsync(context);
                 return;

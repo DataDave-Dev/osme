@@ -75,7 +75,8 @@ public static partial class DocumentModelBuilder
             throw new ArgumentException($"{type.FullName}: icon '{document.Icon}' is not a lowercase kebab-case name (max 63 characters).");
 
         return new DocumentDescription(
-            package, name, document.Label, fields, document.PluralLabel, document.Description, document.Icon, states, transitions);
+            package, name, document.Label, fields, document.PluralLabel, document.Description, document.Icon, states, transitions,
+            document.Comments, document.Attachments);
     }
 
     private static List<StateDescription>? StatesOf(Type type)

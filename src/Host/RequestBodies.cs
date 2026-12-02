@@ -18,7 +18,9 @@ public static class RequestBodies
     /// <summary>Before the gate: a body that says it is too large is refused without reading it, whoever sends it.</summary>
     public static void UseDeclaredLimit(WebApplication app) => app.Use(async (context, next) =>
     {
-        if (IsApi(context) && context.Request.ContentLength > MaxBytes) await TooLarge(context);
+        // The upload of an attachment is the one route that takes more (change 0-3-3, decision 13).
+        var limit = Uploads.IsUpload(context.Request) ? Uploads.MaxBodyBytes : MaxBytes;
+        if (IsApi(context) && context.Request.ContentLength > limit) await TooLarge(context);
         else await next(context);
     });
 
@@ -35,6 +37,14 @@ public static class RequestBodies
         }
 
         var request = context.Request;
+        // A file is never held whole in memory: the route reads it in pieces, and this stops it at its limit.
+        if (Uploads.IsUpload(request))
+        {
+            request.Body = new LimitedBody(request.Body, Uploads.MaxBodyBytes);
+            await next(context);
+            return;
+        }
+
         var body = new MemoryStream();
         var chunk = new byte[81920];
         int read;
