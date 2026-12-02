@@ -43,4 +43,10 @@ public sealed class FactoryRoleAttribute(string name, string label) : Attribute
 
     /// <summary>Documents whose history of changes the role can read. Each one must also be in ReadAll or ReadOwn.</summary>
     public string[] History { get; set; } = [];
+
+    /// <summary>
+    /// Documents whose records the role comments: it publishes comments, attaches files and removes
+    /// its own. Each one must take comments or attachments and also be in ReadAll or ReadOwn.
+    /// </summary>
+    public string[] Comment { get; set; } = [];
 }

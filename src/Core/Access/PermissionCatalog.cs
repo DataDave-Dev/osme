@@ -18,7 +18,9 @@ public sealed record FactoryRole(string Package, string Name, string Label, IRea
     public string Origin => $"{Package}.{Name}";
 }
 
-public sealed record CatalogDocument(string Key, string Label, string Read, string Create, string Update, string History);
+/// <param name="Comment">Null for a document that takes neither comments nor attachments: there is nothing to grant.</param>
+public sealed record CatalogDocument(
+    string Key, string Label, string Read, string Create, string Update, string History, string? Comment = null);
 
 /// <summary>
 /// A permission another one cannot be saved without, the code a role is refused with when it
@@ -49,6 +51,7 @@ public sealed class PermissionCatalog
     private const string CreateAction = "create";
     private const string UpdateAction = "update";
     private const string HistoryAction = "history";
+    private const string CommentAction = "comment";
 
     private readonly HashSet<string> _keys = [.. CoreViews];
     private readonly HashSet<string> _reads = [];
@@ -65,15 +68,18 @@ public sealed class PermissionCatalog
             .Select(p => new CatalogPackage(p.Manifest.Name, p.Manifest.Label,
                 [.. p.Documents.OrderBy(d => d.Key, StringComparer.Ordinal)
                     .Select(d => new CatalogDocument(
-                        d.Key, d.Label, ReadOf(d.Key), CreateOf(d.Key), UpdateOf(d.Key), HistoryOf(d.Key)))]))];
+                        d.Key, d.Label, ReadOf(d.Key), CreateOf(d.Key), UpdateOf(d.Key), HistoryOf(d.Key),
+                        d.TakesConversation ? CommentOf(d.Key) : null))]))];
 
         foreach (var document in Packages.SelectMany(p => p.Documents))
         {
             _keys.Add(document.Read);
             _reads.Add(document.Read);
             // Whatever is done to a document requires seeing it, at least one's own.
-            foreach (var (action, key) in new[] { (CreateAction, document.Create), (UpdateAction, document.Update), (HistoryAction, document.History) })
+            foreach (var (action, key) in new[]
+                { (CreateAction, document.Create), (UpdateAction, document.Update), (HistoryAction, document.History), (CommentAction, document.Comment) })
             {
+                if (key is null) continue;
                 _keys.Add(key);
                 _requirements[key] = new Requirement(document.Read, $"{action}_without_read", document.Key);
             }
@@ -93,10 +99,14 @@ public sealed class PermissionCatalog
     public static string UpdateOf(string documentKey) => $"{documentKey}.{UpdateAction}";
     public static string HistoryOf(string documentKey) => $"{documentKey}.{HistoryAction}";
 
+    /// <summary>Publishing comments, attaching files and removing one's own (change 0-3-3, decision 6).</summary>
+    public static string CommentOf(string documentKey) => $"{documentKey}.{CommentAction}";
+
     public static string ReadOf(DocumentDescription document) => ReadOf(document.Key);
     public static string CreateOf(DocumentDescription document) => CreateOf(document.Key);
     public static string UpdateOf(DocumentDescription document) => UpdateOf(document.Key);
     public static string HistoryOf(DocumentDescription document) => HistoryOf(document.Key);
+    public static string CommentOf(DocumentDescription document) => CommentOf(document.Key);
 
     public bool Contains(string key) => _keys.Contains(key);
 

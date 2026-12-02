@@ -5,6 +5,9 @@ import { test as base, expect, type Locator, type Page } from '@playwright/test'
 export const company = 'Acme'
 export const system = { username: 'system', password: 'Sistema-2026!' }
 export const administrator = { givenName: 'Ana', firstSurname: 'Admin', username: 'admin', password: 'Administra-2026!' }
+// access.spec.ts creates these two; the requester changes its temporary password there, the technician in its own journey.
+export const requester = { name: 'Sofía Solís', username: 'sofia.solis', temporary: 'Temporal-1234', password: 'Propia-5678!' }
+export const technician = { name: 'Tomás Téllez', username: 'tomas.tellez', temporary: 'Temporal-9876', password: 'Propia-6789!' }
 
 /** Signs in from the entrance screen and waits for whatever comes after it. */
 export async function signIn(page: Page, username: string, password: string) {
@@ -48,14 +51,25 @@ export async function confirmReview(page: Page, button: string, done: Locator) {
   }).toPass()
 }
 
-/** Raises a ticket from the list of tickets and waits to be back on the list with it on top. */
+/** Raises a ticket from the list of tickets, sees its detail open and goes back to the list, with it on top. */
 export async function raiseTicket(page: Page, title: string, description: string) {
   await page.goto('/#/itdesk.ticket')
   await page.locator('a[href="#/itdesk.ticket/new"]').first().click()
   await page.getByLabel('Título').fill(title)
   await page.getByLabel('Descripción').fill(description)
   await page.getByRole('button', { name: 'Guardar' }).click()
+  // Saving opens the detail of the ticket just raised (change 0-3-3).
+  await expect(page.locator('dl.record')).toContainText(title)
+  await page.getByRole('link', { name: 'Volver a la lista' }).click()
   await expect(page.getByRole('row').nth(1)).toContainText(title)
+}
+
+/** Changes the temporary password an account signed in with, which is the only thing it can do. */
+export async function changeTemporaryPassword(page: Page, temporary: string, password: string) {
+  await page.getByLabel('Contraseña actual').fill(temporary)
+  await page.getByLabel('Contraseña nueva', { exact: true }).fill(password)
+  await page.getByLabel('Repetir contraseña nueva').fill(password)
+  await page.getByRole('button', { name: 'Cambiar contraseña' }).click()
 }
 
 /**

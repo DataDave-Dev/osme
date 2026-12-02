@@ -347,8 +347,15 @@ public class ApiLimitsTests
     {
         var (database, app, administrator) = await StartAsync();
         await using var _ = database; await using var __ = app;
+        const string kept = """
+            SELECT (SELECT count(*) FROM itdesk.ticket) + (SELECT count(*) FROM core.role) + (SELECT count(*) FROM core.user_account)
+                + (SELECT count(*) FROM core.change_log)
+            """;
+        var before = await database.ScalarAsync<long>(kept);
 
         AssertInvalidFormat(await SendRawAsync(administrator, new HttpMethod(method), url, json), field);
+        // Nothing of it is stored: no ticket, role nor account, and no movement.
+        Assert.Equal(before, await database.ScalarAsync<long>(kept));
     }
 
     [Theory]

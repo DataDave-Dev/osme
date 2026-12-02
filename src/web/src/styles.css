@@ -181,7 +181,8 @@ button:hover,
   box-shadow: none;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.6;
   cursor: progress;
 }
@@ -1214,6 +1215,145 @@ fieldset {
 
 .activity-changes li + li {
   margin-top: 2px;
+}
+
+/* ---- Conversation: comments and files of a record (change 0-3-3, decision 20) ---- */
+
+/* A comment is somebody speaking, not a movement: it gets a box of its own in the timeline. */
+.activity > li.comment .activity-body {
+  padding: 8px 14px 12px;
+  background: var(--page);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+}
+
+/* An internal note is told apart at a glance; its tag and its words say it too. */
+.activity > li.internal .activity-body {
+  background: #fffaeb;
+  border-color: var(--warn-line);
+}
+
+.activity > li.internal .activity-mark {
+  color: var(--warn);
+  background: var(--warn-tint);
+  border-color: var(--warn-line);
+}
+
+/* As it was written: its line breaks kept, and a long word never widens the page. */
+.comment-text {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.comment-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--panel-line);
+}
+
+.comment-box textarea {
+  resize: vertical;
+}
+
+.comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+/* The action that publishes goes last, at the end of the row. */
+.comment-actions > button[type='submit'] {
+  margin-left: auto;
+}
+
+.comment-actions .choice {
+  align-items: center;
+  padding: 0;
+}
+
+.attachments {
+  gap: 12px;
+}
+
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.activity-body > .files {
+  margin-top: 8px;
+}
+
+.files > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-height: var(--control);
+  overflow-wrap: anywhere;
+}
+
+.files > li + li {
+  border-top: 1px solid var(--row-line);
+}
+
+.files a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  font-weight: 600;
+}
+
+.file-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 13px;
+  color: var(--ink-faint);
+}
+
+.file-meta time {
+  font-variant-numeric: tabular-nums;
+}
+
+.files > li.removed {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.files > li > button {
+  margin-left: auto;
+  padding: 0 10px;
+}
+
+.files .field-error {
+  flex-basis: 100%;
+  margin: 0 0 6px;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* The control of the browser is out of sight inside the label: the label shows where the cursor is. */
+.attach {
+  position: relative;
+}
+
+.attach:focus-within {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
 }
 
 /* ---- Change log ---- */

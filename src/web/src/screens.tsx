@@ -179,8 +179,8 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
           await api.update(document.key, record.id, Object.fromEntries(changed.map((field) => [field.name, values[field.name] ?? ''])), record.version)
         window.location.assign(recordPath(document.key, record.id))
       } else {
-        await api.create(document.key, values)
-        window.location.assign(listPath(document.key))
+        const created = await api.create(document.key, values)
+        window.location.assign(recordPath(document.key, created.id))
       }
     } catch (error) {
       const failure = error instanceof ApiFailure ? error : null

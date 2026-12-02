@@ -35,24 +35,8 @@ public delegate ValueTask<IReadOnlyDictionary<string, string?>?> DecideChanges(
 /// </summary>
 public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clock = null)
 {
-    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
-    private readonly Lock _instants = new();
-    private DateTimeOffset _last;
-
-    /// <summary>
-    /// The instant of a creation or a change: the one of the clock, and always after the one
-    /// before, so that "newest first" never depends on two of them falling on the same instant.
-    /// </summary>
-    private DateTimeOffset Now()
-    {
-        lock (_instants)
-        {
-            var now = _clock.GetUtcNow();
-            // PostgreSQL keeps microseconds: ten ticks is the smallest step it tells apart.
-            _last = now > _last ? now : _last.AddTicks(10);
-            return _last;
-        }
-    }
+    // Every instant after the one before: "newest first" never depends on two of them falling together.
+    private readonly OrderedClock _clock = OrderedClock.Over(clock);
 
     // ponytail: fixed cap, newest first. Filters, sorting and paging arrive when a screen asks for them.
     private const int ListLimit = 100;
@@ -131,7 +115,7 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         CancellationToken cancel = default)
     {
         var fields = Declared(document).ToList();
-        var now = Now();
+        var now = _clock.GetUtcNow();
         var id = Guid.CreateVersion7(now);
 
         var columns = string.Join(", ", fields.Select(f => Quote(f.Name)));
@@ -204,7 +188,7 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
             await using var update = new NpgsqlCommand(
                 $"UPDATE {Table(document)} SET updated_at = $2, updated_by = $3, version = version + 1{assignments} WHERE id = $1",
                 connection, transaction);
-            var now = Now();
+            var now = _clock.GetUtcNow();
             update.Parameters.AddWithValue(id);
             update.Parameters.AddWithValue(now);
             update.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = (object?)author?.UserAccountId ?? DBNull.Value });
@@ -233,6 +217,28 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
     private static NpgsqlParameter Parameter(FieldDescription field, string? value) => field.Type == FieldType.Account
         ? new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = value is null ? DBNull.Value : Guid.Parse(value) }
         : new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)value ?? DBNull.Value };
+
+    /// <summary>
+    /// Holds a record for what is added to it without changing it (a comment, an attachment):
+    /// until the transaction ends nobody changes its state. Null when it does not exist or is not
+    /// one <paramref name="onlyCreatedBy"/> created; otherwise, whether it is in a final state.
+    /// </summary>
+    internal static async Task<bool?> HoldAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription document, Guid id, Guid? onlyCreatedBy,
+        CancellationToken cancel)
+    {
+        var hasStates = document.States is not null;
+        await using var hold = new NpgsqlCommand(
+            $"SELECT {(hasStates ? Quote(DocumentModelBuilder.Status) : "NULL::text")} FROM {Table(document)} "
+            + $"WHERE id = $1{(onlyCreatedBy is null ? "" : " AND created_by = $2")} FOR SHARE", connection, transaction);
+        hold.Parameters.AddWithValue(id);
+        if (onlyCreatedBy is { } owner) hold.Parameters.AddWithValue(owner);
+
+        await using var reader = await hold.ExecuteReaderAsync(cancel);
+        if (!await reader.ReadAsync(cancel)) return null;
+        var status = reader.IsDBNull(0) ? null : reader.GetString(0);
+        return document.States?.Any(state => state.IsFinal && state.Value == status) == true;
+    }
 
     /// <summary>
     /// The record, or null. With <paramref name="onlyCreatedBy"/>, only when that account created it:

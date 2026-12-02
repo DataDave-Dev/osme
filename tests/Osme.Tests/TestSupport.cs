@@ -25,6 +25,9 @@ public static class Repo
     /// <summary>One package (flow) whose document has states, a field a state requires and a field that points at an account.</summary>
     public static readonly string FlowPackages = Path.Combine(Root, "artifacts", "test-packages", "flow");
 
+    /// <summary>One package (talk) with four documents: one takes comments and attachments, one only comments, one only attachments, one neither.</summary>
+    public static readonly string TalkPackages = Path.Combine(Root, "artifacts", "test-packages", "talk");
+
     private static readonly Lazy<string> Mixed = new(() =>
     {
         var folder = Directory.CreateTempSubdirectory("osme-mixed-packages-").FullName;
@@ -104,7 +107,7 @@ public sealed class TestDatabase : IAsyncDisposable
 }
 
 /// <summary>The real server, in memory, against a given database and packages folder.</summary>
-public sealed class OsmeApp(string connectionString, string packagesPath) : WebApplicationFactory<Program>
+public sealed class OsmeApp(string connectionString, string packagesPath, string? dataPath = null) : WebApplicationFactory<Program>
 {
     public const string Origin = "https://localhost";
     public const string AdministratorUsername = "admin";
@@ -124,12 +127,28 @@ public sealed class OsmeApp(string connectionString, string packagesPath) : WebA
     private const string RemoteAddressHeader = "X-Test-Remote-Address";
 
     // Where this server keeps its certificate; gone with the server.
-    private readonly string _dataPath = Path.Combine(Path.GetTempPath(), "osme-data-" + Guid.NewGuid().ToString("N"));
+    // A folder given from outside is of whoever gave it: this server does not take it away.
+    private readonly string _dataPath = dataPath ?? Path.Combine(Path.GetTempPath(), "osme-data-" + Guid.NewGuid().ToString("N"));
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing && Directory.Exists(_dataPath)) Directory.Delete(_dataPath, recursive: true);
+        if (disposing && dataPath is null && Directory.Exists(_dataPath)) Directory.Delete(_dataPath, recursive: true);
+    }
+
+    /// <summary>Where this server keeps what it writes to disk: its certificate and the attached files.</summary>
+    public string DataPath => _dataPath;
+
+    private Osme.Core.Documents.Attachments? _attachments;
+
+    /// <summary>The attachments of this server, for the tests that clean what waited too long.</summary>
+    public Osme.Core.Documents.Attachments Attachments
+    {
+        get
+        {
+            _ = Server; // starts the server
+            return _attachments!;
+        }
     }
 
     /// <summary>Everything the server wrote to its log.</summary>
@@ -148,6 +167,7 @@ public sealed class OsmeApp(string connectionString, string packagesPath) : WebA
         {
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton<Osme.Core.Access.SystemPasswordIssued>(password => _temporaryPassword = password);
+            services.AddSingleton<Osme.Core.Documents.AttachmentsStarted>(attachments => _attachments = attachments);
             services.AddSingleton<IStartupFilter>(new RemoteAddressFilter());
         });
     }

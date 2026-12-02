@@ -71,6 +71,10 @@ export interface DocumentDescription extends DocumentSummary {
   /** Whether the account that asked may change records of the document, and read their history. */
   canUpdate?: boolean
   canReadHistory?: boolean
+  /** Whether its records take comments, and files; and whether the account that asked may add them. */
+  comments?: boolean
+  attachments?: boolean
+  canComment?: boolean
 }
 
 /** An account as a record that points at it shows it. The system account has no name of a person. */
@@ -96,10 +100,47 @@ export interface ShownChange {
 export interface HistoryEntry {
   id: string
   occurredAt: string
-  action: 'create' | 'update'
+  action: 'create' | 'update' | 'comment' | 'attach' | 'detach'
   /** The name of whoever made it; null for the system account. */
   by: string | null
   changes: ShownChange[]
+}
+
+/** A file of a record or of a comment. Of a removed one only the mark stays: who removed it and when. */
+export interface Attachment {
+  id: string
+  name: string | null
+  size: number
+  createdAt: string
+  by: string | null
+  isRemoved: boolean
+  removedAt: string | null
+  removedBy: string | null
+  /** Whether the account that asked may remove it: the interface offers it only then. */
+  canRemove: boolean
+}
+
+export interface Comment {
+  id: string
+  createdAt: string
+  by: string | null
+  /** Null for a comment that is only its files. */
+  body: string | null
+  isInternal: boolean
+  attachments: Attachment[]
+}
+
+/** The newest comments of a record, and whether there are older ones that were not delivered. */
+export interface Conversation {
+  items: Comment[]
+  hasMore: boolean
+}
+
+export interface NewComment {
+  body: string
+  internal: boolean
+  /** The files left waiting for this comment. */
+  attachments: string[]
 }
 
 export interface ChangeLogEntry extends HistoryEntry {
@@ -215,7 +256,8 @@ export interface PermissionCatalog {
   packages: {
     name: string
     label: string
-    documents: { key: string; label: string; read: string; create: string; update: string; history: string }[]
+    /** `comment` only where the document takes a conversation: elsewhere there is nothing to grant. */
+    documents: { key: string; label: string; read: string; create: string; update: string; history: string; comment?: string | null }[]
   }[]
 }
 
@@ -308,6 +350,24 @@ export const api = {
   update: (key: string, id: string, changes: Record<string, string | null>, version: number) =>
     call<DocumentRecord>(`/api/docs/${encode(key)}/${encode(id)}`, json('PATCH', { ...changes, version })),
   history: (key: string, id: string) => call<HistoryEntry[]>(`/api/docs/${encode(key)}/${encode(id)}/history`),
+  comments: (key: string, id: string) => call<Conversation>(`/api/docs/${encode(key)}/${encode(id)}/comments`),
+  comment: (key: string, id: string, comment: NewComment) =>
+    call<Comment>(`/api/docs/${encode(key)}/${encode(id)}/comments`, json('POST', comment)),
+  attachments: (key: string, id: string) => call<Attachment[]>(`/api/docs/${encode(key)}/${encode(id)}/attachments`),
+  /** The files whoever asks left waiting for a comment in that record: nobody else is told of them. */
+  waitingAttachments: (key: string, id: string) =>
+    call<Attachment[]>(`/api/docs/${encode(key)}/${encode(id)}/attachments?pending=true`),
+  /** One file per request. Waiting, it is of nobody but whoever left it until a comment takes it. */
+  attach: (key: string, id: string, file: File, waiting: boolean) => {
+    const form = new FormData()
+    form.append('file', file)
+    return call<Attachment>(`/api/docs/${encode(key)}/${encode(id)}/attachments${waiting ? '?pending=true' : ''}`, { method: 'POST', body: form })
+  },
+  detach: (key: string, id: string, attachment: string) =>
+    call<{ id: string }>(`/api/docs/${encode(key)}/${encode(id)}/attachments/${encode(attachment)}`, { method: 'DELETE' }),
+  /** Where a file is downloaded from: always a file to save, never a page. */
+  attachmentUrl: (key: string, id: string, attachment: string) =>
+    `/api/docs/${encode(key)}/${encode(id)}/attachments/${encode(attachment)}`,
   /** The accounts a field accepts, for whoever can change the document. */
   fieldAccounts: (key: string, field: string) =>
     call<AccountReference[]>(`/api/docs/${encode(key)}/fields/${encode(field)}/accounts`),

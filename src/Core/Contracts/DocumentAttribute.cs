@@ -18,6 +18,15 @@ public sealed class DocumentAttribute(string label) : Attribute
 
     /// <summary>Name of the icon of the document, in lowercase kebab-case, from the icon set of the interface.</summary>
     public string? Icon { get; set; }
+
+    /// <summary>
+    /// The records take comments and internal notes: the core keeps them and decides who reads
+    /// them; the package writes nothing (change 0-3-3, decision 5).
+    /// </summary>
+    public bool Comments { get; set; }
+
+    /// <summary>The records take attached files. A comment carries them only when the document takes both.</summary>
+    public bool Attachments { get; set; }
 }
 
 /// <summary>

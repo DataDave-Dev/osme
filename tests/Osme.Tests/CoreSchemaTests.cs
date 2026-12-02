@@ -19,7 +19,7 @@ public class CoreSchemaTests
             SELECT string_agg(table_name, ',' ORDER BY table_name)
             FROM information_schema.tables WHERE table_schema = 'core'
             """);
-        Assert.Equal("change_log,company,role,role_permission,role_user_account,session,setting,user_account", tables);
+        Assert.Equal("attachment,change_log,comment,company,role,role_permission,role_user_account,session,setting,user_account", tables);
 
         Assert.Equal(1L, await database.ScalarAsync<long>("SELECT count(*) FROM core.role WHERE is_system"));
         Assert.Equal(
@@ -37,6 +37,8 @@ public class CoreSchemaTests
     [InlineData("session", "created_at,id,last_seen_at,token_hash,user_account_id")]
     [InlineData("setting", "id,key,updated_at,updated_by,value")]
     [InlineData("change_log", "action,changes,company_id,document_key,id,occurred_at,record_id,user_account_id")]
+    [InlineData("comment", "body,company_id,created_at,created_by,document_key,id,is_internal,record_id")]
+    [InlineData("attachment", "comment_id,company_id,content_type,created_at,created_by,document_key,id,is_pending,original_name,record_id,removed_at,removed_by,sha256,size_bytes")]
     public async Task Each_table_has_the_agreed_columns(string table, string expected)
     {
         await using var database = await TestDatabase.CreateAsync();

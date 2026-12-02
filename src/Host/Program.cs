@@ -51,11 +51,16 @@ var packages = PackageLoader.Load(packagesPath, app.Logger);
 var documents = packages.SelectMany(p => p.Documents).ToDictionary(d => d.Key);
 
 var clock = app.Services.GetRequiredService<TimeProvider>();
-var store = new DocumentStore(dataSource, clock);
+// One clock for the records, their comments and their files: the change log orders them by it.
+var ordered = new OrderedClock(clock);
+var store = new DocumentStore(dataSource, ordered);
 foreach (var document in documents.Values)
     await store.EnsureStructureAsync(document);
 
 var dataPath = Path.GetFullPath(builder.Configuration["Osme:DataPath"] ?? "data", builder.Environment.ContentRootPath);
+// Before anything is written or cleared in it: the folder is of one server at a time.
+var held = DataFolder.Hold(dataPath);
+app.Lifetime.ApplicationStopped.Register(held.Dispose);
 certificate = new InstallationCertificate(dataPath, clock, app.Logger);
 certificate.Ensure();
 _ = certificate.CheckDailyAsync(app.Lifetime.ApplicationStopping);
@@ -113,7 +118,15 @@ app.MapGet("/api/packages/{name}/{logo}", (string name, string logo, HttpContext
 var changeLog = new ChangeLog(dataSource);
 var changeLogApi = new ChangeLogApi(changeLog, documents, accounts, clock);
 changeLogApi.MapRoutes(app);
-new DocumentsApi(documents, store, setup, changeLog, changeLogApi, accounts).MapRoutes(app);
+var documentsApi = new DocumentsApi(documents, store, setup, changeLog, changeLogApi, accounts);
+documentsApi.MapRoutes(app);
+
+// The files people attach live in the data folder of the installation, never under what is served.
+var attachments = new Attachments(dataSource, Path.Combine(dataPath, "attachments"), ordered, app.Logger);
+await attachments.StartAsync(app.Lifetime.ApplicationStopping);
+app.Lifetime.ApplicationStopping.Register(attachments.Dispose);
+app.Services.GetService<AttachmentsStarted>()?.Invoke(attachments);
+new ConversationApi(documentsApi, store, new Comments(dataSource, ordered), attachments, accounts).MapRoutes(app);
 
 // Unknown /api routes answer in the same shape as everything else.
 app.Map("/api/{**rest}", () => Api.NotFound());

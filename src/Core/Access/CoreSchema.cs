@@ -172,7 +172,7 @@ public static class CoreSchema
             -- [{"field", "old", "new"}], only the fields that changed.
             changes         jsonb       NOT NULL,
             CONSTRAINT pk_change_log PRIMARY KEY (id),
-            CONSTRAINT ck_change_log__action CHECK (action IN ('create', 'update')),
+            CONSTRAINT ck_change_log__action CHECK (action IN ('create', 'update', 'comment', 'attach', 'detach')),
             CONSTRAINT fk_change_log__user_account_id FOREIGN KEY (user_account_id) REFERENCES core.user_account (id),
             CONSTRAINT fk_change_log__company_id FOREIGN KEY (company_id) REFERENCES core.company (id)
         );
@@ -180,6 +180,21 @@ public static class CoreSchema
         CREATE INDEX IF NOT EXISTS ix_change_log__occurred_at ON core.change_log (occurred_at);
         CREATE INDEX IF NOT EXISTS ix_change_log__user_account_id ON core.change_log (user_account_id);
         CREATE INDEX IF NOT EXISTS ix_change_log__company_id ON core.change_log (company_id);
+
+        -- An installation made before comments and attachments takes their three actions from here on
+        -- (change 0-3-3, decision 19). Replacing the constraint is not a change of any row.
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = 'core.change_log'::regclass AND conname = 'ck_change_log__action'
+                  AND pg_get_constraintdef(oid) LIKE '%detach%') THEN
+                ALTER TABLE core.change_log DROP CONSTRAINT IF EXISTS ck_change_log__action;
+                ALTER TABLE core.change_log ADD CONSTRAINT ck_change_log__action
+                    CHECK (action IN ('create', 'update', 'comment', 'attach', 'detach'));
+            END IF;
+        END
+        $$;
 
         -- It only takes insertions, also from the server itself (decision 0034, point 19). Known
         -- limit: the owner of the table can still drop these triggers on purpose (change 0-3-1, decision 5).
@@ -192,6 +207,70 @@ public static class CoreSchema
             FOR EACH ROW EXECUTE FUNCTION core.change_log_refuse();
         CREATE OR REPLACE TRIGGER tg_change_log__no_truncate BEFORE TRUNCATE ON core.change_log
             FOR EACH STATEMENT EXECUTE FUNCTION core.change_log_refuse();
+
+        -- What was said in a record of any document that takes comments (change 0-3-3, decision 5).
+        CREATE TABLE IF NOT EXISTS core.comment (
+            id           uuid        NOT NULL,
+            -- A document of some package (itdesk.ticket): text, no foreign key across packages.
+            document_key text        NOT NULL,
+            record_id    uuid        NOT NULL,
+            company_id   uuid,
+            -- Empty when the comment only carries attachments.
+            body         text,
+            is_internal  boolean     NOT NULL DEFAULT false,
+            created_at   timestamptz NOT NULL,
+            created_by   uuid        NOT NULL,
+            CONSTRAINT pk_comment PRIMARY KEY (id),
+            CONSTRAINT fk_comment__company_id FOREIGN KEY (company_id) REFERENCES core.company (id),
+            CONSTRAINT fk_comment__created_by FOREIGN KEY (created_by) REFERENCES core.user_account (id)
+        );
+        CREATE INDEX IF NOT EXISTS ix_comment__document_key_record_id ON core.comment (document_key, record_id);
+        CREATE INDEX IF NOT EXISTS ix_comment__company_id ON core.comment (company_id);
+        CREATE INDEX IF NOT EXISTS ix_comment__created_by ON core.comment (created_by);
+
+        -- A published comment is neither changed nor deleted, also by the server itself
+        -- (change 0-3-3, decision 1). Same known limit as the change log.
+        CREATE OR REPLACE FUNCTION core.comment_refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'core.comment is append-only: % is refused', TG_OP USING ERRCODE = 'restrict_violation';
+        END
+        $$;
+        CREATE OR REPLACE TRIGGER tg_comment__no_update_delete BEFORE UPDATE OR DELETE ON core.comment
+            FOR EACH ROW EXECUTE FUNCTION core.comment_refuse();
+        CREATE OR REPLACE TRIGGER tg_comment__no_truncate BEFORE TRUNCATE ON core.comment
+            FOR EACH STATEMENT EXECUTE FUNCTION core.comment_refuse();
+
+        -- The files attached to a record or to one of its comments. The file itself is on disk,
+        -- under the id of its row (change 0-3-3, decisions 3 and 21).
+        CREATE TABLE IF NOT EXISTS core.attachment (
+            id            uuid        NOT NULL,
+            -- A document of some package (itdesk.ticket): text, no foreign key across packages.
+            document_key  text        NOT NULL,
+            record_id     uuid        NOT NULL,
+            -- Empty for a file of the record itself, and while the file waits for its comment.
+            comment_id    uuid,
+            company_id    uuid,
+            original_name text        NOT NULL,
+            content_type  text        NOT NULL,
+            size_bytes    bigint      NOT NULL,
+            sha256        text        NOT NULL,
+            is_pending    boolean     NOT NULL DEFAULT false,
+            created_at    timestamptz NOT NULL,
+            created_by    uuid        NOT NULL,
+            -- A removed attachment keeps its row as the mark it leaves; its file is gone.
+            removed_at    timestamptz,
+            removed_by    uuid,
+            CONSTRAINT pk_attachment PRIMARY KEY (id),
+            CONSTRAINT fk_attachment__comment_id FOREIGN KEY (comment_id) REFERENCES core.comment (id),
+            CONSTRAINT fk_attachment__company_id FOREIGN KEY (company_id) REFERENCES core.company (id),
+            CONSTRAINT fk_attachment__created_by FOREIGN KEY (created_by) REFERENCES core.user_account (id),
+            CONSTRAINT fk_attachment__removed_by FOREIGN KEY (removed_by) REFERENCES core.user_account (id)
+        );
+        CREATE INDEX IF NOT EXISTS ix_attachment__document_key_record_id ON core.attachment (document_key, record_id);
+        CREATE INDEX IF NOT EXISTS ix_attachment__comment_id ON core.attachment (comment_id);
+        CREATE INDEX IF NOT EXISTS ix_attachment__company_id ON core.attachment (company_id);
+        CREATE INDEX IF NOT EXISTS ix_attachment__created_by ON core.attachment (created_by);
+        CREATE INDEX IF NOT EXISTS ix_attachment__removed_by ON core.attachment (removed_by);
         """;
 
     /// <summary>Runs at every start, before any package is loaded.</summary>

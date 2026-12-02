@@ -36,8 +36,14 @@
   <Folder Name="/tests/TestPackages/Gamma/">
     <Project Path="tests/TestPackages/Gamma/Osme.TestPackages.Gamma.csproj" />
   </Folder>
+  <Folder Name="/tests/TestPackages/MuteCommenter/">
+    <Project Path="tests/TestPackages/MuteCommenter/Osme.TestPackages.MuteCommenter.csproj" />
+  </Folder>
   <Folder Name="/tests/TestPackages/Orphan/">
     <Project Path="tests/TestPackages/Orphan/Osme.TestPackages.Orphan.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/Talk/">
+    <Project Path="tests/TestPackages/Talk/Osme.TestPackages.Talk.csproj" />
   </Folder>
   <Folder Name="/tests/TestPackages/TwinRoles/">
     <Project Path="tests/TestPackages/TwinRoles/Osme.TestPackages.TwinRoles.csproj" />

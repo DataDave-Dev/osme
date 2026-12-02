@@ -36,8 +36,11 @@ public sealed class DocumentsApi(
             return Api.Ok(new
             {
                 d.Package, d.Name, d.Label, d.Fields, d.PluralLabel, d.Description, d.Icon, d.Key, d.States, d.Transitions,
+                d.Comments, d.Attachments,
                 CanUpdate = account.Can(PermissionCatalog.UpdateOf(d)),
                 CanReadHistory = account.Can(PermissionCatalog.HistoryOf(d)),
+                // Nothing to comment where the document takes neither comments nor attachments.
+                CanComment = d.TakesConversation && account.Can(PermissionCatalog.CommentOf(d)),
             });
         });
 
@@ -64,11 +67,14 @@ public sealed class DocumentsApi(
                 return Api.Fail(StatusCodes.Status403Forbidden, "forbidden");
 
             // The newest ones; what came before them is in the change log of the installation.
-            var entries = await changeLog.ListAsync(new ChangeLogFilter(access.Document.Key, guid), HistoryLimit, cancel);
+            // What is of an internal note is of whoever sees every record: for the rest it is not there, nor counted.
+            var entries = await changeLog.ListAsync(
+                new ChangeLogFilter(access.Document.Key, guid, WithInternal: access.OnlyCreatedBy is null), HistoryLimit, cancel);
             var names = await accounts.NamesAsync(cancel);
             return Api.Ok(entries.Select(entry => new
             {
-                entry.Id, entry.OccurredAt, entry.Action, By = entry.AccountName, Changes = changeLogView.Shown(entry, names),
+                entry.Id, entry.OccurredAt, entry.Action, By = entry.AccountName, entry.IsInternal,
+                Changes = changeLogView.Shown(entry, names),
             }));
         });
 
@@ -149,13 +155,13 @@ public sealed class DocumentsApi(
     }
 
     /// <summary>A document the caller may read, and whether only the records the caller created.</summary>
-    private sealed record Access(DocumentDescription Document, Guid? OnlyCreatedBy);
+    public sealed record Access(DocumentDescription Document, Guid? OnlyCreatedBy);
 
     /// <summary>
     /// The one place that decides access to a document. Null both for a document nobody declares
     /// and for one the caller cannot read: the answer must not tell them apart.
     /// </summary>
-    private Access? Readable(HttpContext context, string key)
+    public Access? Readable(HttpContext context, string key)
     {
         if (!documents.TryGetValue(key, out var document)) return null;
         var account = AccessApi.CallerOf(context).Account;
@@ -167,7 +173,7 @@ public sealed class DocumentsApi(
         };
     }
 
-    private async ValueTask<Guid> CompanyIdAsync(CancellationToken cancel) =>
+    public async ValueTask<Guid> CompanyIdAsync(CancellationToken cancel) =>
         _companyId ??= await setup.CompanyIdAsync(cancel)
             ?? throw new InvalidOperationException("A signed-in request implies a company.");
 }

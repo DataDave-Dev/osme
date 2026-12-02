@@ -9,7 +9,8 @@ import type { DocumentDescription } from './api'
 const DESCRIPTION = 'GET /api/meta/sample.request'
 const LIST = 'GET /api/docs/sample.request'
 const CREATE = 'POST /api/docs/sample.request'
-const base = { ...frame(), [DESCRIPTION]: ok(request) }
+// Record 1 is there for the tests that create it: once saved, the screen is its detail.
+const base = { ...frame(), [DESCRIPTION]: ok(request), 'GET /api/docs/sample.request/1': ok(record('1', 'One')) }
 
 function open(hash: string) {
   window.location.hash = hash
@@ -94,7 +95,7 @@ test('creating is a screen of its own: the list is not there, and cancelling goe
   expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
 })
 
-test('an accepted record leads to the list with the new record on top', async () => {
+test('an accepted record opens the detail of the record just created, and going back shows it on top of the list', async () => {
   const records = [record('1', 'Older')]
   const fetchMock = serve({
     ...base,
@@ -103,6 +104,7 @@ test('an accepted record leads to the list with the new record on top', async ()
       records.unshift(record('2', 'Brand new', 'two'))
       return ok(records[0])
     },
+    'GET /api/docs/sample.request/2': () => ok(records[0]),
   })
   open('#/sample.request/new')
 
@@ -111,11 +113,37 @@ test('an accepted record leads to the list with the new record on top', async ()
   await userEvent.selectOptions(screen.getByLabelText(/Kind/), 'two')
   await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
+  // The detail of the new record, with its data and the way back to the list in sight.
+  await waitFor(() => expect(window.location.hash).toBe('#/sample.request/2'))
+  expect(await screen.findByText('Brand new')).toBeInTheDocument()
+  expect(screen.getByText('Second kind')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Guardar' })).not.toBeInTheDocument()
+  const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1]!
+  expect(JSON.parse(sent.body as string)).toEqual({ subject: 'Brand new', notes: 'Some detail', kind: 'two' })
+
+  await userEvent.click(screen.getByRole('link', { name: 'Volver a la lista' }))
   const rows = await screen.findAllByRole('row')
   expect(rows[1]).toHaveTextContent('Brand new')
   expect(rows[2]).toHaveTextContent('Older')
-  const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1]!
-  expect(JSON.parse(sent.body as string)).toEqual({ subject: 'Brand new', notes: 'Some detail', kind: 'two' })
+})
+
+test('an accepted record of a document that takes comments opens its detail too', async () => {
+  serve({
+    ...base,
+    [DESCRIPTION]: ok({ ...request, comments: true, attachments: true, canComment: true }),
+    [CREATE]: ok(record('2', 'Brand new')),
+    'GET /api/docs/sample.request/2': ok(record('2', 'Brand new')),
+    'GET /api/docs/sample.request/2/comments': ok({ items: [], hasMore: false }),
+    'GET /api/docs/sample.request/2/attachments': ok([]),
+  })
+  open('#/sample.request/new')
+
+  await userEvent.type(await screen.findByLabelText(/Subject/), 'Brand new')
+  await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+  await waitFor(() => expect(window.location.hash).toBe('#/sample.request/2'))
+  expect(await screen.findByText('Brand new')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Volver a la lista' })).toBeInTheDocument()
 })
 
 test('a rejected record marks the field with the reason and keeps what was typed', async () => {
@@ -164,7 +192,7 @@ test('a record without something required is not sent: the field says so, takes 
   // With the last mark goes the notice of the form.
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-  await waitFor(() => expect(window.location.hash).toBe('#/sample.request'))
+  await waitFor(() => expect(window.location.hash).toBe('#/sample.request/1'))
 })
 
 test('a required list without a default value sends the option it shows', async () => {
@@ -177,7 +205,7 @@ test('a required list without a default value sends the option it shows', async 
   expect(screen.getByRole('combobox', { name: 'Kind' })).toHaveValue('one')
   await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
-  await waitFor(() => expect(window.location.hash).toBe('#/sample.request'))
+  await waitFor(() => expect(window.location.hash).toBe('#/sample.request/1'))
   const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1]!
   expect(JSON.parse(sent.body as string)).toMatchObject({ subject: 'Chosen', kind: 'one' })
 })
@@ -213,7 +241,7 @@ test('saving twice in a row creates a single record', async () => {
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
 
   finish(ok(record('1', 'Once')))
-  await waitFor(() => expect(window.location.hash).toBe('#/sample.request'))
+  await waitFor(() => expect(window.location.hash).toBe('#/sample.request/1'))
 })
 
 test('when saving fails without a reason the form says so and can be sent again', async () => {

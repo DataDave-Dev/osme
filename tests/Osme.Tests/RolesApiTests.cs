@@ -72,10 +72,10 @@ public class RolesApiTests
             """
             {"core":["core.users","core.roles","core.access_settings","core.change_log","core.change_log_export"],"packages":[
             {"name":"gamma","label":"Gamma module","documents":[
-            {"key":"gamma.job","label":"Job","read":"gamma.job.read","create":"gamma.job.create","update":"gamma.job.update","history":"gamma.job.history"},
-            {"key":"gamma.report","label":"Report","read":"gamma.report.read","create":"gamma.report.create","update":"gamma.report.update","history":"gamma.report.history"}]},
+            {"key":"gamma.job","label":"Job","read":"gamma.job.read","create":"gamma.job.create","update":"gamma.job.update","history":"gamma.job.history","comment":null},
+            {"key":"gamma.report","label":"Report","read":"gamma.report.read","create":"gamma.report.create","update":"gamma.report.update","history":"gamma.report.history","comment":null}]},
             {"name":"itdesk","label":"TI interno","documents":[
-            {"key":"itdesk.ticket","label":"Ticket","read":"itdesk.ticket.read","create":"itdesk.ticket.create","update":"itdesk.ticket.update","history":"itdesk.ticket.history"}]}]}
+            {"key":"itdesk.ticket","label":"Ticket","read":"itdesk.ticket.read","create":"itdesk.ticket.create","update":"itdesk.ticket.update","history":"itdesk.ticket.history","comment":"itdesk.ticket.comment"}]}]}
             """.ReplaceLineEndings(""),
             body.GetProperty("data").GetRawText());
     }
@@ -93,7 +93,7 @@ public class RolesApiTests
         var worker = roles[4];
         Assert.Equal((true, true, "core.administrator"), (
             system.GetProperty("isSystem").GetBoolean(), system.GetProperty("isActive").GetBoolean(), system.GetProperty("origin").GetString()));
-        Assert.Equal(17, PermissionsOf(system).Length); // five of the core and three documents with four actions each
+        Assert.Equal(18, PermissionsOf(system).Length); // five of the core, three documents with four actions each, and commenting tickets
         Assert.Equal(("gamma.worker", false), (worker.GetProperty("origin").GetString(), worker.GetProperty("isSystem").GetBoolean()));
         Assert.Equal(["gamma.job.create:all", "gamma.job.read:own"], PermissionsOf(worker));
     }
@@ -290,7 +290,7 @@ public class RolesApiTests
 
         var after = await RoleAsync(administrator, "core.administrator");
         Assert.True(after.GetProperty("isActive").GetBoolean());
-        Assert.Equal(17, PermissionsOf(after).Length);
+        Assert.Equal(18, PermissionsOf(after).Length);
         Assert.Equal(HttpStatusCode.OK, (await ApiTests.Send(administrator, HttpMethod.Get, "/api/docs/gamma.report")).Status);
     }
 

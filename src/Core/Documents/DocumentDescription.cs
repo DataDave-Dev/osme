@@ -16,9 +16,14 @@ public sealed record DocumentDescription(
     string? Description = null,
     string? Icon = null,
     IReadOnlyList<StateDescription>? States = null,
-    IReadOnlyList<TransitionDescription>? Transitions = null)
+    IReadOnlyList<TransitionDescription>? Transitions = null,
+    bool Comments = false,
+    bool Attachments = false)
 {
     public string Key => $"{Package}.{Name}";
+
+    /// <summary>Whether there is anything to comment: only then does the document get the permission to do it.</summary>
+    public bool TakesConversation => Comments || Attachments;
 }
 
 /// <summary>A state of a document. A record in a final one takes no change at all.</summary>

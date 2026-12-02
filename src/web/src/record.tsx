@@ -6,6 +6,7 @@ import {
   type TransitionDescription,
 } from './api'
 import { Activity } from './activity'
+import { Attachments, CommentBox } from './conversation'
 import { FieldInput, FieldValue } from './fields'
 import { FieldLabel } from './forms'
 import { describeError, nameOf, t } from './messages'
@@ -36,8 +37,12 @@ type Problem = { kind: 'conflict' | 'final' } | { kind: 'failed'; reason: string
 /** How many movements the server delivers at most: with that many, there are older ones in the change log. */
 const HISTORY_LIMIT = 200
 
+/** How many comments the server delivers at most; it says itself when there are more. */
+const COMMENTS_LIMIT = 200
+
 function Detail({ document, stored, onReload }: { document: DocumentDescription; stored: DocumentRecord; onReload: () => void }) {
-  const me = useAccount().account.id
+  const account = useAccount()
+  const me = account.account.id
   const [record, setRecord] = useState(stored)
   const [asking, setAsking] = useState<Asking | null>(null)
   const [problem, setProblem] = useState<Problem | null>(null)
@@ -56,6 +61,15 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
   const status = statusOf(document, record)
   // Nothing is offered to whoever cannot change the document, nor on a record that takes no change.
   const canAct = document.canUpdate === true && !isFinal(document, record)
+  // Commenting and attaching have their own permission, and stop too where the record takes no change.
+  const canTalk = document.canComment === true && !isFinal(document, record)
+  // Internal notes are of whoever sees every record of the document, not only its own.
+  const seesAll = account.permissions.some((permission) => permission.key === `${document.key}.read` && permission.scope === 'all')
+  /** A comment or a file went through: it is said, and the files and the timeline are asked for again. */
+  const talked = (text: string) => {
+    setSaid(text)
+    setMoves((n) => n + 1)
+  }
   const transitions = canAct ? (document.transitions ?? []).filter((transition) => transition.from === status) : []
   const accountFields = canAct ? document.fields.filter((field) => field.type === 'account') : []
 
@@ -152,8 +166,9 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
           ))}
       </ScreenHeader>
 
+      {/* The region stays and what it says is new each time: the same words twice in a row are said twice. */}
       <p role="status" className="visually-hidden">
-        {said}
+        {said && <span key={moves}>{said}</span>}
       </p>
 
       {problem && (
@@ -200,7 +215,18 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
         ))}
       </dl>
 
-      {document.canReadHistory && <History documentKey={document.key} id={record.id} moves={moves} />}
+      {document.attachments && (
+        <Attachments documentKey={document.key} recordId={record.id} canAdd={canTalk} moves={moves} onChange={talked} />
+      )}
+
+      {/* Without the permission to read the history, the timeline holds only the comments; with neither, there is none. */}
+      {(document.canReadHistory || document.comments) && (
+        <History document={document} id={record.id} moves={moves} onChange={talked}>
+          {document.comments && canTalk && (
+            <CommentBox document={document} recordId={record.id} seesAll={seesAll} onChange={talked} />
+          )}
+        </History>
+      )}
     </>
   )
 }
@@ -364,16 +390,39 @@ function AssignForm({ documentKey, field, current, sending, onSend, onCancel }: 
   )
 }
 
-/** The history of the record as a timeline. Only drawn, and only asked for, with the permission to read it. */
-function History({ documentKey, id, moves }: { documentKey: string; id: string; moves: number }) {
-  const load = useLoad(`${documentKey}/${id}/history/${moves}`, () => api.history(documentKey, id))
+interface HistoryProps {
+  document: DocumentDescription
+  id: string
+  moves: number
+  onChange: (said: string) => void
+  /** The box to comment, above the timeline: the newest goes on top. */
+  children?: React.ReactNode
+}
+
+/**
+ * What happened to the record as one timeline: its history, for whoever may read it, and its
+ * comments, where the document takes them. Only what the account may see is ever asked for.
+ */
+function History({ document, id, moves, onChange, children }: HistoryProps) {
+  const load = useLoad(
+    `${document.key}/${id}/history/${moves}`,
+    () =>
+      Promise.all([
+        document.canReadHistory ? api.history(document.key, id) : [],
+        document.comments ? api.comments(document.key, id) : { items: [], hasMore: false },
+      ]),
+    `${document.key}/${id}/history`,
+  )
+  const title = t(document.comments ? 'conversation' : 'history')
   return (
-    <section className="panel" aria-label={t('history')}>
-      <h2>{t('history')}</h2>
+    <section className="panel" aria-label={title}>
+      <h2>{title}</h2>
+      {children}
       <Loaded load={load}>
-        {(entries) => (
+        {([entries, comments]) => (
           <>
-            <Activity entries={entries} />
+            <Activity entries={entries} comments={comments.items} files={{ documentKey: document.key, recordId: id, onChange }} />
+            {comments.hasMore && <p className="hint activity-limit">{t('commentsLimit', { n: COMMENTS_LIMIT })}</p>}
             {entries.length >= HISTORY_LIMIT && <p className="hint activity-limit">{t('historyLimit', { n: HISTORY_LIMIT })}</p>}
           </>
         )}
