@@ -45,6 +45,21 @@ public static partial class DocumentModelBuilder
             fields.Add(ToField(package, type, property, field, document.Catalog));
         }
 
+        // The name the engine gives each foreign key has to fit in what the database takes: a longer one is
+        // kept cut, never found again, and the next start would stop. The longest fixed column is company_id.
+        const int longestInDatabase = 63;
+        string Key(string column) => $"fk_{name}__{column}";
+        if (Key("company_id").Length > longestInDatabase)
+        {
+            var tooLong = $"{type.FullName}: '{name}' is too long a name: its keys would not fit in {longestInDatabase} characters.";
+            throw document.Catalog ? new CatalogDeclarationException(tooLong) : new ArgumentException(tooLong);
+        }
+        foreach (var field in fields.Where(f => f.Type is FieldType.Account or FieldType.Reference && Key(f.Name).Length > longestInDatabase))
+        {
+            var problem = $"{type.FullName}: '{name}' and '{field.Name}' are too long together: the key would not fit in {longestInDatabase} characters.";
+            throw field.Type == FieldType.Reference ? new CatalogDeclarationException(problem) : new ArgumentException(problem);
+        }
+
         var states = StatesOf(type);
         var transitions = TransitionsOf(type, states);
         var catalog = CatalogOf(type, document, fields, states);

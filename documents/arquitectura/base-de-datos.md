@@ -66,11 +66,11 @@ Columnas que el motor agrega solo si el documento las declara **[D]**:
 | `status` | Documentos con estados |
 | `doc_number` | Documentos con folio |
 
-Columnas que el motor pone a todo documento declarado catálogo (change 0-3-2, [decisión 0022](../decisiones/0022-catalogos-configurables.md)). Ningún campo declarado puede llevar estos nombres, salvo `name`, que es el campo "Nombre" del catálogo:
+Columnas que el motor pone a todo documento declarado catálogo (change 0-3-2, [decisión 0022](../decisiones/0022-catalogos-configurables.md)). Ningún campo declarado de un catálogo puede llevar estos nombres; `name` lo pone el motor, como el campo "Nombre" del catálogo (`is_active` está además reservado en todo documento):
 
 | Columna | Tipo | Para qué |
 |---|---|---|
-| `name` | `text NOT NULL` | Nombre del valor, en forma NFC y sin nada invisible (control, formato, selectores de variación, rellenos). No se repite en el catálogo sin distinguir mayúsculas: índice único `uq_<tabla>__name` sobre `lower(name)` |
+| `name` | `text NOT NULL` | Nombre del valor, en forma NFC y sin caracteres de control, de formato, selectores de variación, rellenos ni no-caracteres. No se repite en el catálogo sin distinguir mayúsculas: índice único `uq_<tabla>__name` sobre `lower(name)` |
 | `is_active` | `boolean NOT NULL DEFAULT true` | Falso en un valor desactivado: sigue en los registros que lo usan y deja de ofrecerse |
 | `position` | `integer NOT NULL` | Lugar del valor en el orden manual del catálogo |
 | `is_default` | `boolean NOT NULL DEFAULT false` | El predeterminado. A lo más uno: índice único parcial `uq_<tabla>__is_default` |
@@ -161,7 +161,7 @@ Cada documento declara su alcance (ver [decisión 0008](../decisiones/0008-multi
 - Cada paquete trae sus migraciones, numeradas, y solo tocan su propio esquema.
 - El núcleo registra cuáles se aplicaron a cada paquete.
 - Mientras no existan migraciones versionadas (ver change 0-1-1), el motor solo crea lo que falta y nunca borra ni renombra.
-- **Única excepción** (change 0-3-2): un campo de referencia puede declarar que reemplaza a una columna de opción anterior. Al arrancar, y en una sola transacción, el motor crea la columna nueva, la llena desde el texto de la vieja según lo que cada valor de fábrica dice reemplazar, la hace obligatoria si el campo lo es y elimina la columna vieja con su restricción. Un registro cuyo texto no corresponde a ningún valor de fábrica queda con el predeterminado del catálogo. Si aun así un registro queda sin valor, no se cambia nada y el servidor no arranca. Una columna fija, reservada o de catálogo no puede ser la reemplazada. No hay vuelta atrás sin un respaldo.
+- **Única excepción** (change 0-3-2): un campo de referencia puede declarar que reemplaza a una columna de opción anterior. El motor no comprueba que esa columna fuera de opción: reemplaza la que tenga ese nombre, siempre que no sea una de las suyas. Al arrancar, y en una sola transacción, el motor crea la columna nueva, la llena desde el texto de la vieja según lo que cada valor de fábrica dice reemplazar, la hace obligatoria si el campo lo es y elimina la columna vieja con su restricción. Un registro cuyo texto no corresponde a ningún valor de fábrica queda con el predeterminado del catálogo. Si aun así un registro queda sin valor, no se cambia nada y el servidor no arranca. Una columna fija, reservada o de catálogo no puede ser la reemplazada. No hay vuelta atrás sin un respaldo.
 - Desinstalar un paquete elimina su esquema completo, previa confirmación y respaldo.
 
 ## 12. Ejemplo

@@ -224,7 +224,33 @@ public class CatalogDeclarationTests
     [FactoryValue("one", "One", Default = true)]
     private sealed class Abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvw;
 
+    // Twenty-nine letters and a field of thirty-one: the name of its foreign key would not fit either.
+    [Document("Long pointer")]
+    private sealed class Abcdefghijklmnopqrstuvwxyzabc
+    {
+        [Field("Kind", Reference = "kind")]
+        public string? AbcdefghijklmnopqrstuvwxyzabId { get; set; }
+    }
+
+    // Forty-nine letters and no catalog nor reference: the key to its company would not fit.
+    [Document("Long plain")]
+    private sealed class Zbcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvw
+    {
+        [Field("Title")]
+        public string? Title { get; set; }
+    }
+
+    [Fact]
+    public void A_plain_document_whose_keys_would_not_fit_in_the_database_stops_the_start_like_any_bad_declaration()
+    {
+        var refused = Assert.Throws<ArgumentException>(() =>
+            DocumentModelBuilder.FromType("sample", typeof(Zbcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvw)));
+
+        Assert.Contains("63", refused.Message);
+    }
+
     [Theory]
+    [InlineData(typeof(Abcdefghijklmnopqrstuvwxyzabc))]
     [InlineData(typeof(NoCharacter))]
     [InlineData(typeof(Abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvw))]
     [InlineData(typeof(BadKey))]

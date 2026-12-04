@@ -245,9 +245,12 @@ public sealed partial class DocumentStore
                 // for, and it is asked again. The empty references are looked at first, so whoever gets
                 // here holds no value of this catalog and the two never wait for each other.
                 await transaction.RollbackAsync(asked, cancel);
+                await transaction.ReleaseAsync(asked, cancel);
                 await ExecuteAsync(connection, transaction, $"LOCK TABLE {target} IN SHARE MODE", cancel);
                 id = await ScalarAsync(connection, transaction, byDefault, cancel);
             }
+            // The usual case: the value stays held, and the record is not written inside a transaction of its own.
+            else await transaction.ReleaseAsync(asked, cancel);
             if (id is null) errors.Add(new FieldError(field.Name, DocumentValidator.Required));
             return id?.ToString();
         }

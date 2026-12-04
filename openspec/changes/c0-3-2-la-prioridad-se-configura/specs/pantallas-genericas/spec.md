@@ -136,6 +136,10 @@ Cuando los valores no se pueden cargar, la interfaz SHALL decirlo y ofrecer rein
 - **WHEN** no cargan los valores de un campo de referencia que puede quedar vacío y se usa "Guardar"
 - **THEN** no se envía nada y el cursor va a "Reintentar"
 
+#### Scenario: Los valores siguen cargando
+- **WHEN** se usa "Guardar" mientras los valores de un campo de referencia siguen cargando
+- **THEN** no se envía nada, el botón se marca ocupado y la pantalla dice que los valores están cargando
+
 ### Requirement: Un valor de catálogo con tono se muestra como etiqueta
 
 La interfaz SHALL mostrar el valor de un campo de referencia, en la lista y en el detalle de un registro, por el nombre del valor, como una etiqueta de su tono con una marca delante. Un valor de tono neutro, o de un catálogo sin tono, SHALL mostrarse como texto. El tono NO SHALL ser lo único que distingue un valor de otro: el nombre siempre está.

@@ -728,6 +728,8 @@ public class CatalogApiTests
     [InlineData("Media\uFE0F")]             // a variation selector
     [InlineData("Me\u3164dia")]             // a filler that is a letter and shows nothing
     [InlineData("Media\uFFFE")]             // what is no character at all
+    [InlineData("Media\uFDD0")]             // nor this one
+    [InlineData("Media\uD83F\uDFFF")]       // nor the last of a plane
     public async Task A_name_with_characters_nobody_sees_is_refused(string name)
     {
         await using var server = await Server.StartAsync();

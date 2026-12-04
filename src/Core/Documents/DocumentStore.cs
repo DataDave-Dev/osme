@@ -102,7 +102,6 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
                     await EnsureReferenceAsync(connection, transaction, document, field, done, cancel);
             }
             await transaction.CommitAsync(cancel);
-            done.SayTo(logger);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
@@ -110,6 +109,8 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
             logger?.LogError(failure, "The structure of the documents was left as it was: {Reason}", failure.Message);
             throw;
         }
+        // Outside: a log that fails now does not say that nothing was changed.
+        done.SayTo(logger);
     }
 
     /// <summary>What a start did, kept until its transaction is committed: an undone step leaves no line saying it happened.</summary>

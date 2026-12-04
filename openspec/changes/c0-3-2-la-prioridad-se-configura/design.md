@@ -166,7 +166,7 @@ David De Leon (DataDave-Dev), 2026-12-04, uno por uno, respondiendo preguntas co
 
 - **Un alta de valor que envía `is_default`, `position` o `is_active` se rechaza** como campo desconocido y no guarda nada (H3). Así se lee la decisión 16.14; el escenario de `specs/catalogos` que decía que se guardaba queda corregido. Descartado: ignorarlos y guardar.
 - **El historial de un campo retirado se lee con lo que el paquete declara** (H5): la etiqueta del campo de referencia que lo reemplaza y, para cada texto viejo, el nombre de fábrica del valor que lo reemplaza. Descartado: dejarlo crudo y decirlo en las notas del release.
-- **Sin predeterminado a la vista, un campo de referencia obligatorio sin valor se rechaza con `required`**, tras reintentar una vez (H2).
+- **Sin predeterminado a la vista, un campo de referencia obligatorio sin valor se rechaza con `required`**, tras reintentar una vez (H2). *(El "reintentar una vez" quedó superado el mismo día por la decisión 22, R7: se espera a quien esté cambiando el predeterminado.)*
 - **El nombre de un valor se guarda en NFC y no admite caracteres de control ni de formato** (H10), como el nombre de un rol.
 - **La lista de un catálogo y los valores para elegir se entregan sin tope** (H17). Descartado: un tope propio y dejar el de 100.
 - **Un documento que ya tiene registros no se convierte en catálogo**: su paquete no se carga y el registro del servidor lo dice (H18). Descartado: convertirlos por fecha de alta.
@@ -174,6 +174,26 @@ David De Leon (DataDave-Dev), 2026-12-04, uno por uno, respondiendo preguntas co
 - **El formulario no se guarda mientras un campo de referencia, también el opcional, no pudo cargar sus valores** (H14).
 - **`GET /api/meta/{key}` no entrega `replaces`; `reference` se queda** (H8). Al aplicarlo chocó con `specs/motor-de-documentos` ("la descripción SHALL decir de cada campo de referencia a qué catálogo apunta"); David De Leon decidió el mismo día que manda la spec.
 - **Un valor de fábrica omitido por nombre repetido se reintenta en cada arranque** (H13, aceptado): aparece si el cliente libera el nombre. Descartado: ligar el origen al valor del cliente (reabre la decisión 4) y una tabla del núcleo con los omitidos.
+
+### 22. Lo decidido tras la revisión de las correcciones
+
+David De Leon (DataDave-Dev), 2026-12-04, respondiendo uno por uno los doce hallazgos (R1 a R12 en `tasks.md`). Todos se corrigen. Lo que cambia una regla:
+
+- **El arranque pide a la base solo lo que falta** (R1): sin nada que cambiar no toma ninguna tabla. Salvo el catálogo con un valor de fábrica omitido por nombre repetido (H13), que la siembra toma en cada arranque.
+- **Un paquete que depende de uno que la instalación deja fuera tampoco se carga** (R2).
+- **El nombre de un valor no admite lo que no se ve** (R3): control, formato, selectores de variación, rellenos y no-caracteres (un separador de línea o de párrafo cuenta como espacio; siguen pasando uso privado y no asignados), **incluidos ZWJ y ZWNJ**. Se descartó permitir esos dos: dos nombres que se ven iguales nunca conviven. Un nombre en persa con ZWNJ, un emoji compuesto o un emoji escrito con selector de variación (❤️, ⚠️, ✔️) no se acepta; sin selector (😀, ⭐) sí. Límite conocido, en el backlog 0.1 (lo del selector lo decidió el mismo día, hallazgo A3).
+- **Un alta sin valor en una referencia obligatoria espera a quien esté cambiando el predeterminado** (R7), en vez de reintentar. Se descartó reintentar varias veces.
+- **Una referencia que deja de ser obligatoria deja de serlo también en la base** (R8).
+- **Lo que un arranque dice que hizo se escribe después de confirmar** (R12).
+- **El candado de la siembra se queda, solo cuando hay un valor que crear** (R6): la R1 lo volvió necesario. Lo propuso el agente al aplicar R1 y R6 juntas; David De Leon lo confirmó el mismo día.
+
+### 23. Lo decidido tras la cuarta revisión
+
+David De Leon (DataDave-Dev), 2026-12-04, sobre los hallazgos B1 a B6 y P1 a P8 de `tasks.md`. Todos se corrigen.
+
+- **El nombre de cada llave foránea tiene que caber en 63 caracteres** (B1), y se valida en la declaración. Se descartó buscar la restricción por su columna y dejar que la base corte el nombre.
+- **Enviar un formulario mientras cargan los valores de una referencia dice "Cargando valores…"** (B5), además de marcar ocupado el botón.
+- **Los documentos dicen lo que el código hace** (P1 a P8): se corrigieron los textos, sin cambiar código.
 
 ## Risks / Trade-offs
 
@@ -200,16 +220,3 @@ Ninguna. Las veintiséis quedaron autorizadas el 2026-12-04 (decisión 16).
 ## Open Questions
 
 Ninguna.
-
-### 22. Lo decidido tras la revisión de las correcciones
-
-David De Leon (DataDave-Dev), 2026-12-04, respondiendo uno por uno los doce hallazgos (R1 a R12 en `tasks.md`). Todos se corrigen. Lo que cambia una regla:
-
-- **El arranque pide a la base solo lo que falta** (R1): sin nada que cambiar no toma ninguna tabla.
-- **Un paquete que depende de uno que la instalación deja fuera tampoco se carga** (R2).
-- **El nombre de un valor no admite nada invisible** (R3): control, formato, separadores, selectores de variación y rellenos, **incluidos ZWJ y ZWNJ**. Se descartó permitir esos dos: dos nombres que se ven iguales nunca conviven. Un nombre en persa con ZWNJ, un emoji compuesto o un emoji escrito con selector de variación (❤️, ⚠️, ✔️) no se acepta; sin selector (😀, ⭐) sí. Límite conocido, en el backlog 0.1 (lo del selector lo decidió el mismo día, hallazgo A3).
-- **Un alta sin valor en una referencia obligatoria espera a quien esté cambiando el predeterminado** (R7), en vez de reintentar. Se descartó reintentar varias veces.
-- **Una referencia que deja de ser obligatoria deja de serlo también en la base** (R8).
-- **Lo que un arranque dice que hizo se escribe después de confirmar** (R12).
-- **El candado de la siembra se queda, solo cuando hay un valor que crear** (R6): la R1 lo volvió necesario. Lo propuso el agente al aplicar R1 y R6 juntas; David De Leon lo confirmó el mismo día.
-

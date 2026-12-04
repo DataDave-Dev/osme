@@ -22,10 +22,11 @@ No reemplaza ninguna decisión anterior. Recoge, de lo decidido en el change `0-
 14. **Los catálogos de un módulo van bajo el título "Catálogos" dentro de su grupo**, en la navegación.
 15. **Un campo de referencia se elige en una lista desplegable**, en el orden del catálogo, con el predeterminado elegido en el alta.
 16. **Un catálogo puede declarar un tono por valor**; el valor se muestra entonces como etiqueta de ese tono, siempre con su nombre.
-17. **Cada catálogo declara el largo máximo del nombre de sus valores.** El nombre se guarda en forma NFC y no admite nada invisible: caracteres de control, de formato (ZWJ y ZWNJ incluidos), selectores de variación ni rellenos.
+17. **Cada catálogo declara el largo máximo del nombre de sus valores.** El nombre se guarda en forma NFC y no admite caracteres de control, de formato (ZWJ y ZWNJ incluidos), selectores de variación, rellenos ni no-caracteres; un separador de línea o de párrafo cuenta como espacio. Siguen pasando los de uso privado y los no asignados, que pintan un recuadro o nada: límite conocido.
 18. **La lista de un catálogo y los valores para elegir se entregan completos**, sin el tope de 100 de las demás listas.
 19. **Un documento que ya tiene registros no se convierte en catálogo:** su paquete no se carga y el registro del servidor lo dice.
-20. **Solo lo mal declarado de un catálogo o de una referencia deja fuera a su paquete.** Cualquier otra mala declaración impide arrancar, como antes.
+20. **De las malas declaraciones de documentos, solo las de un catálogo o de una referencia dejan fuera a su paquete.** Cualquier otra impide arrancar, como antes. También queda fuera un paquete por el punto 19, por roles de fábrica mal declarados y por depender de un paquete que quedó fuera.
+23. **El nombre que el motor da a cada llave foránea (`fk_<documento>__<campo>`) tiene que caber en los 63 caracteres de PostgreSQL.** Si no cabe, el documento está mal declarado: en un catálogo o un campo de referencia su paquete queda fuera; en lo demás, el servidor no arranca.
 21. **El historial de un campo reemplazado se lee con la etiqueta del campo de referencia y el nombre de fábrica de cada valor.**
 22. **Un alta de valor que envía si es predeterminado, si está activo o su lugar se rechaza** como campo desconocido.
 

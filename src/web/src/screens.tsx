@@ -168,6 +168,7 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
   // The reference fields whose values are still on their way: nothing is sent until they arrive or fail.
   const [loading, setLoading] = useState<Record<string, boolean>>({})
   const isLoading = Object.values(loading).some(Boolean)
+  const [isWaited, setIsWaited] = useState(false)
   // State updates wait for a render; the ref closes the door within the same tick.
   const sending = useRef(false)
   const form = useRef<HTMLFormElement>(null)
@@ -179,8 +180,8 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
     // What says why is beside the field, with its retry: the form adds no notice of its own.
     const retry = form.current?.querySelector<HTMLElement>('.values-failed button')
     if (retry) return retry.focus()
-    // The button says it is busy while they are on their way.
-    if (isLoading) return
+    // The button says it is busy while they are on their way, and whoever asks is told why nothing happens.
+    if (isLoading) return setIsWaited(true)
     const required = drawn.filter((field) => field.required).map((field) => field.name)
     if (holdBack(form.current, required, values, { setErrors, setProblem })) return
     sending.current = true
@@ -255,6 +256,9 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
             />
           )
         })}
+        <p className="hint" role="status">
+          {isLoading && isWaited ? t('valuesLoading') : ''}
+        </p>
         <div className="form-actions">
           <button type="submit" className="primary" disabled={saving} aria-disabled={isLoading || undefined}>
             {t(saving ? 'saving' : 'save')}

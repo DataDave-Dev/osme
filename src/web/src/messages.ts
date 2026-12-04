@@ -17,6 +17,7 @@ const messages = {
   newTitle: 'Nuevo: {label}',
   save: 'Guardar',
   saving: 'Guardando…',
+  valuesLoading: 'Cargando valores…',
   cancel: 'Cancelar',
   backToList: 'Volver a la lista',
   noOption: 'Sin elegir',

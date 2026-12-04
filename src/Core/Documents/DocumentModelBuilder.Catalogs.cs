@@ -44,8 +44,24 @@ public static partial class DocumentModelBuilder
         System.Text.Rune.GetUnicodeCategory(r) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
             or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator
         // What Unicode calls ignorable and files as a mark, a letter or a symbol: fillers and variation selectors.
-        || r.Value is 0xFFFD or 0xFFFE or 0xFFFF or 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or 0x3164 or 0xFFA0 or 0x2800
-            or (>= 0x180B and <= 0x180F) or (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF));
+        // What is no character at all, in any plane.
+        || (r.Value & 0xFFFE) == 0xFFFE || r.Value is >= 0xFDD0 and <= 0xFDEF
+        || r.Value is 0xFFFD or 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or 0x3164 or 0xFFA0 or 0x2800
+            or (>= 0x180B and <= 0x180F) or (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF))
+        || !CanBeNormalized(name);
+
+    // Whatever else the platform refuses to normalize is refused as a name, and never an error of the server.
+    private static bool CanBeNormalized(string name)
+    {
+        try
+        {
+            return name.IsNormalized(System.Text.NormalizationForm.FormC) || true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static void RequireCatalogIdentifier(string value, string where)
     {

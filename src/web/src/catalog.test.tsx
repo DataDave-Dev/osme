@@ -484,11 +484,13 @@ test('a form is not sent while the values of a reference are still on their way,
   await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
   expect(sent(fetchMock, 'POST', '/api/docs/sample.task')).toEqual([])
 
+  expect(screen.getByRole('status')).toHaveTextContent('Cargando valores…')
   // While they are on their way the button says so, and stays within reach.
   expect(screen.getByRole('button', { name: 'Guardar' })).toHaveAttribute('aria-disabled', 'true')
   arrive(ok([{ id: 'b', name: 'Medium', tone: 'neutral', isDefault: true }]))
   await screen.findByRole('option', { name: 'Medium' })
   await waitFor(() => expect(screen.getByRole('button', { name: 'Guardar' })).not.toHaveAttribute('aria-disabled'))
+  expect(screen.queryByText('Cargando valores…')).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
   await waitFor(() => expect(sent(fetchMock, 'POST', '/api/docs/sample.task')).toHaveLength(1))
 })

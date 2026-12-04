@@ -384,7 +384,13 @@ public class CatalogStoreTests
         await using var second = await database.DataSource.OpenConnectionAsync();
         await using var next = await second.BeginTransactionAsync();
         var taken = RunAsync(second, next, "LOCK TABLE shelf.kind IN SHARE ROW EXCLUSIVE MODE");
-        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        // Until both are seen waiting: the record for the value, the other for the catalog.
+        for (var tries = 0; await database.ScalarAsync<long>(
+                 "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") < 2; tries++)
+        {
+            Assert.True(tries < 200, "The record and the next change never got to wait.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
         await changing.CommitAsync();
         await taken;
 

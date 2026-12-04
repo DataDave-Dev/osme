@@ -84,6 +84,10 @@ El sistema NO SHALL cargar un paquete con un campo de referencia que apunte a un
 - **WHEN** se carga un paquete con un documento mal declarado por algo que no toca a un catálogo ni a un campo de referencia
 - **THEN** el servidor no arranca, como antes de este change
 
+#### Scenario: Nombres que no caben en la base
+- **WHEN** se carga un paquete con un campo de referencia cuyo nombre, junto con el de su documento, no deja caber en 63 caracteres el nombre de su llave foránea
+- **THEN** el paquete no se carga y el servidor arranca
+
 ### Requirement: Un campo de opción se reemplaza por una referencia conservando los datos
 
 El sistema SHALL permitir que un campo de referencia declare que reemplaza a un campo de opción anterior del mismo documento, y que cada valor de fábrica del catálogo declare a qué opción anterior corresponde.
