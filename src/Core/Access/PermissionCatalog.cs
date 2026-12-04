@@ -19,8 +19,9 @@ public sealed record FactoryRole(string Package, string Name, string Label, IRea
 }
 
 /// <param name="Comment">Null for a document that takes neither comments nor attachments: there is nothing to grant.</param>
+/// <param name="ReadOwn">Whether reading it takes the scope <c>own</c>. Not a catalog: its values are of nobody (change 0-3-2, decision 16.21).</param>
 public sealed record CatalogDocument(
-    string Key, string Label, string Read, string Create, string Update, string History, string? Comment = null);
+    string Key, string Label, string Read, string Create, string Update, string History, string? Comment = null, bool ReadOwn = true);
 
 /// <summary>
 /// A permission another one cannot be saved without, the code a role is refused with when it
@@ -69,12 +70,12 @@ public sealed class PermissionCatalog
                 [.. p.Documents.OrderBy(d => d.Key, StringComparer.Ordinal)
                     .Select(d => new CatalogDocument(
                         d.Key, d.Label, ReadOf(d.Key), CreateOf(d.Key), UpdateOf(d.Key), HistoryOf(d.Key),
-                        d.TakesConversation ? CommentOf(d.Key) : null))]))];
+                        d.TakesConversation ? CommentOf(d.Key) : null, ReadOwn: !d.IsCatalog))]))];
 
         foreach (var document in Packages.SelectMany(p => p.Documents))
         {
             _keys.Add(document.Read);
-            _reads.Add(document.Read);
+            if (document.ReadOwn) _reads.Add(document.Read);
             // Whatever is done to a document requires seeing it, at least one's own.
             foreach (var (action, key) in new[]
                 { (CreateAction, document.Create), (UpdateAction, document.Update), (HistoryAction, document.History), (CommentAction, document.Comment) })
@@ -110,7 +111,7 @@ public sealed class PermissionCatalog
 
     public bool Contains(string key) => _keys.Contains(key);
 
-    /// <summary>Whether the permission is one of reading, the only kind that takes the scope <c>own</c>.</summary>
+    /// <summary>Whether the permission is one of reading a document that is no catalog, the only kind that takes the scope <c>own</c>.</summary>
     public bool IsRead(string key) => _reads.Contains(key);
 
     /// <summary>What a permission cannot be saved without, or null when it stands alone.</summary>

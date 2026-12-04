@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import type { DocumentDescription, DocumentRecord, HistoryEntry, ShownChange } from './api'
+import { ApiFailure, type DocumentDescription, type DocumentRecord, type HistoryEntry, type ShownChange } from './api'
 import { t } from './messages'
 
 // What the screens of a record share about it: its state, its text and its changes in words.
@@ -37,4 +37,14 @@ export const formatDateTime = (instant: string) => dateTime.format(new Date(inst
 export function formatSize(bytes: number): string {
   const [n, unit] = bytes < 1024 ? [bytes, 'B'] : bytes < 1024 * 1024 ? [bytes / 1024, 'KB'] : [bytes / (1024 * 1024), 'MB']
   return t('fileSize', { n: Number(n.toFixed(1)), unit })
+}
+
+/** Why an action on a value did not go through, as the screen says it. */
+export type CatalogProblem = { kind: 'conflict' } | { kind: 'failed'; reason: string }
+
+export function catalogProblemOf(error: unknown): CatalogProblem {
+  const code = error instanceof ApiFailure ? error.code : ''
+  if (code === 'conflict') return { kind: 'conflict' }
+  const refusal = `refusal.${code}`
+  return { kind: 'failed', reason: t(refusal === 'refusal.is_default' || refusal === 'refusal.inactive' ? refusal : 'saveFailed') }
 }

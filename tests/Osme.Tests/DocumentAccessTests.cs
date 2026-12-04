@@ -61,7 +61,7 @@ public class DocumentAccessTests
         var (database, app, administrator) = await StartAsync();
         await using var _ = database; await using var __ = app;
 
-        Assert.Equal(["gamma.job", "gamma.report", "itdesk.ticket"], await OfferedAsync(administrator));
+        Assert.Equal(["gamma.job", "gamma.report", "itdesk.priority", "itdesk.ticket"], await OfferedAsync(administrator));
         Assert.Equal(["gamma.job"], await OfferedAsync(await AccountAsync(database, app, "worker", "Worker")));
         Assert.Equal(["gamma.job", "gamma.report"], await OfferedAsync(await AccountAsync(database, app, "auditor", "Auditor")));
     }

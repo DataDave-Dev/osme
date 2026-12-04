@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 namespace Osme.Core.Documents;
 
-public enum FieldType { Text, LongText, Option, Datetime, State, Account }
+public enum FieldType { Text, LongText, Option, Datetime, State, Account, Reference }
 
 /// <summary>
 /// Internal description of a document. Tables, validation, API and screens read this model,
@@ -18,13 +18,27 @@ public sealed record DocumentDescription(
     IReadOnlyList<StateDescription>? States = null,
     IReadOnlyList<TransitionDescription>? Transitions = null,
     bool Comments = false,
-    bool Attachments = false)
+    bool Attachments = false,
+    CatalogDescription? Catalog = null)
 {
     public string Key => $"{Package}.{Name}";
 
     /// <summary>Whether there is anything to comment: only then does the document get the permission to do it.</summary>
     public bool TakesConversation => Comments || Attachments;
+
+    /// <summary>Whether its records are the values of a list the customer runs (decision 0022).</summary>
+    public bool IsCatalog => Catalog is not null;
 }
+
+/// <summary>What makes a document a catalog.</summary>
+/// <param name="ToneField">The option field whose value is the tone of each value, or null when the catalog has none.</param>
+public sealed record CatalogDescription(int NameMaxLength, string? ToneField, IReadOnlyList<FactoryValue> FactoryValues);
+
+/// <summary>A value a catalog arrives with.</summary>
+/// <param name="Values">What it is created with in the fields of the catalog, the name aside.</param>
+/// <param name="Replaces">The option of a replaced field that this value stands for.</param>
+public sealed record FactoryValue(
+    string Key, string Name, IReadOnlyDictionary<string, string> Values, bool IsDefault = false, string? Replaces = null);
 
 /// <summary>A state of a document. A record in a final one takes no change at all.</summary>
 public sealed record StateDescription(
@@ -42,6 +56,8 @@ public sealed record FieldOption(string Value, string Label, string Tone = Field
     public static readonly IReadOnlySet<string> Tones = new HashSet<string> { Neutral, "info", "success", "warning", "danger" };
 }
 
+/// <param name="Reference">The key of the catalog a reference field points at.</param>
+/// <param name="Replaces">The option field of before that a reference field takes the place of.</param>
 /// <param name="InCreate">
 /// False for what a record is never born with: the account a field points at, and a field only a
 /// later state requires. Whoever creates does not set them (change 0-3-1, decision 16.1).
@@ -57,4 +73,7 @@ public sealed record FieldDescription(
     string? Default = null,
     bool InList = true,
     IReadOnlyList<string>? RequiredIn = null,
-    bool InCreate = true);
+    bool InCreate = true,
+    string? Reference = null,
+    // Of the start alone: nobody who asks for the description of a document is told.
+    [property: System.Text.Json.Serialization.JsonIgnore] string? Replaces = null);

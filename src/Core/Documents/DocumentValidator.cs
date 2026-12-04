@@ -28,6 +28,18 @@ public static class DocumentValidator
     public const string InvalidTransition = "invalid_transition";
     public const string InvalidAccount = "invalid_account";
 
+    /// <summary>Another value of the catalog already has that name, active or not.</summary>
+    public const string NameTaken = "name_taken";
+
+    /// <summary>What a reference points at is no value of its catalog.</summary>
+    public const string NotFoundReference = "not_found_reference";
+
+    /// <summary>The value is turned off: nothing new points at it, and it cannot be the default.</summary>
+    public const string Inactive = "inactive";
+
+    /// <summary>The value is the default of its catalog: it cannot be turned off.</summary>
+    public const string IsDefault = "is_default";
+
     public const string Version = "version";
 
     // The identifier, and who creates the record and for which company, which come from the session.
@@ -62,7 +74,7 @@ public static class DocumentValidator
         {
             if (errors.Any(e => e.Field == field.Name)) continue;
 
-            values[field.Name] = Check(field, values.GetValueOrDefault(field.Name), errors);
+            values[field.Name] = Check(document, field, values.GetValueOrDefault(field.Name), errors);
         }
 
         // A record is born in the initial state, whatever the caller sends.
@@ -76,11 +88,26 @@ public static class DocumentValidator
     }
 
     /// <summary>The value as it would be stored, adding to <paramref name="errors"/> what it breaks of the declaration of its field.</summary>
-    private static string? Check(FieldDescription field, string? sent, List<FieldError> errors)
+    private static string? Check(DocumentDescription document, FieldDescription field, string? sent, List<FieldError> errors)
     {
         var value = sent?.Trim();
+        // The name of a value of a catalog, as it is compared and stored: single spaces inside.
+        if (value is not null && document.IsCatalog && field.Name == DocumentModelBuilder.Name)
+        {
+            value = DocumentModelBuilder.CleanName(value);
+            if (DocumentModelBuilder.HasUnseen(value))
+            {
+                errors.Add(new FieldError(field.Name, InvalidFormat));
+                return value;
+            }
+        }
         if (string.IsNullOrEmpty(value)) value = field.Default;
 
+        if (field.Type == FieldType.Reference)
+        {
+            // Whether it is a value of the catalog, and the default when it comes empty, is of whoever stores the record.
+            return Guid.TryParse(value, out var pointed) ? pointed.ToString() : value;
+        }
         if (value is null)
         {
             if (field.Required) errors.Add(new FieldError(field.Name, Required));
@@ -149,7 +176,7 @@ public static class DocumentValidator
                 continue;
             }
 
-            var value = Check(field, property.Value.GetString(), errors);
+            var value = Check(document, field, property.Value.GetString(), errors);
             if (value != current.GetValueOrDefault(field.Name)) changes[field.Name] = value;
         }
 

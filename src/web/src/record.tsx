@@ -2,17 +2,18 @@
 import { ArrowLeft, Pencil } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
-  api, ApiFailure, type AccountReference, type DocumentDescription, type DocumentRecord, type FieldDescription, type FieldError,
-  type TransitionDescription,
+  api, ApiFailure, type AccountReference, type CatalogAction, type DocumentDescription, type DocumentRecord, type FieldDescription,
+  type FieldError, type TransitionDescription,
 } from './api'
 import { Activity } from './activity'
+import { CatalogActions, CatalogField, CatalogMarks } from './catalog'
 import { Attachments, CommentBox } from './conversation'
 import { FieldInput, FieldValue } from './fields'
 import { FieldLabel } from './forms'
 import { describeError, nameOf, t } from './messages'
 import { editPath, listPath } from './paths'
 import { focusField, hasControl, holdBack, isBlank, standing, standingProblem } from './required'
-import { isFinal, statusOf, textOf } from './records'
+import { catalogProblemOf, isFinal, statusOf, textOf } from './records'
 import { Loaded } from './screens'
 import { useAccount } from './session'
 import { ScreenHeader } from './shell'
@@ -96,6 +97,24 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
     }
   }
 
+  /** Turns a value of a catalog off or on, or makes it the default, with the version read. */
+  async function act(action: CatalogAction, done: string) {
+    if (sending) return
+    setSending(true)
+    setProblem(null)
+    try {
+      setRecord(await api.catalogAct(document.key, record.id, action, record.version))
+      setMoves((n) => n + 1)
+      setSaid(done)
+      // The button that did it is gone: the cursor goes back to the title.
+      setEnded((n) => n + 1)
+    } catch (error) {
+      setProblem(catalogProblemOf(error))
+    } finally {
+      setSending(false)
+    }
+  }
+
   /** A state that requires a field still empty asks for it first; any other transition goes straight. */
   function move(transition: TransitionDescription) {
     const missing = document.fields.filter(
@@ -137,6 +156,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
             {t('edit')}
           </a>
         )}
+        {document.catalog && canAct && <CatalogActions document={document} value={record} disabled={sending} onAct={(action, done) => void act(action, done)} />}
         {/* While something is being asked for, the actions wait: one thing at a time. */}
         {!asking &&
           accountFields.map((field) => (
@@ -204,12 +224,20 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
         />
       )}
 
+      {document.catalog && (
+        <p className="catalog-marks">
+          <CatalogMarks value={record} />
+          {/* Why the default offers no way to be turned off. */}
+          {canAct && record.is_default === true && <span className="hint">{t('refusal.is_default')}</span>}
+        </p>
+      )}
+
       <dl className="record panel">
         {document.fields.map((field) => (
           <div key={field.name}>
             <dt>{field.label}</dt>
             <dd className={field.type === 'long_text' ? 'long-text' : undefined}>
-              <FieldValue field={field} value={record[field.name]} />
+              {document.catalog ? <CatalogField document={document} field={field} value={record} /> : <FieldValue field={field} value={record[field.name]} />}
             </dd>
           </div>
         ))}

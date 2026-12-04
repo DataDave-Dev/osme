@@ -65,10 +65,15 @@ public static class PackageLoader
     /// <summary>
     /// Loads the core and every package found in <paramref name="packagesPath"/> (one folder per
     /// package, holding an assembly with the folder's name), in dependency order.
-    /// A package whose dependencies are not all present, or whose factory roles are badly
-    /// declared, is skipped and logged.
+    /// A package whose dependencies are not all present, or whose documents or factory roles are
+    /// badly declared, is skipped and logged.
     /// </summary>
-    public static IReadOnlyList<LoadedPackage> Load(string packagesPath, ILogger logger)
+    /// <param name="refusal">
+    /// What the installation has against the documents of a package, or null. A package it refuses is
+    /// skipped like a badly declared one, and so are the ones that depend on it.
+    /// </param>
+    public static IReadOnlyList<LoadedPackage> Load(
+        string packagesPath, ILogger logger, Func<IReadOnlyList<DocumentDescription>, string?>? refusal = null)
     {
         var core = PackageManifest.Read(typeof(PackageAttribute).Assembly)!;
         var loaded = new List<LoadedPackage> { new(core, [], []) };
@@ -80,8 +85,9 @@ public static class PackageLoader
             if (ready is null) break;
 
             pending.Remove(ready);
-            var documents = DocumentsOf(ready);
-            if (!TryReadFactoryRoles(ready, documents, out var factoryRoles, out var problem))
+            if (!TryReadDocuments(ready, out var documents, out var problem)
+                || !TryReadFactoryRoles(ready, documents, out var factoryRoles, out problem)
+                || (problem = refusal?.Invoke(documents) ?? "").Length > 0)
             {
                 logger.LogWarning("Skipped package {Package}: {Problem}", ready.Manifest.Name, problem);
                 ready.Context.Unload();
@@ -165,6 +171,8 @@ public static class PackageLoader
                 problem = $"factory role '{declared.Name}' grants document '{foreign}', which package '{name}' does not declare";
             else if (declared.ReadAll.Intersect(declared.ReadOwn).FirstOrDefault() is { } twice)
                 problem = $"factory role '{declared.Name}' reads document '{twice}' with two scopes";
+            else if (declared.ReadOwn.FirstOrDefault(d => own[d].IsCatalog) is { } shared)
+                problem = $"factory role '{declared.Name}' reads only its own values of catalog '{shared}', and a catalog has none";
             else if (declared.Create.Except(declared.ReadAll).Except(declared.ReadOwn).FirstOrDefault() is { } blind)
                 problem = $"factory role '{declared.Name}' creates document '{blind}' without reading it";
             else if (declared.Update.Concat(declared.History).Except(declared.ReadAll).Except(declared.ReadOwn).FirstOrDefault() is { } unseen)
@@ -187,9 +195,26 @@ public static class PackageLoader
         return true;
     }
 
-    private static List<DocumentDescription> DocumentsOf(Candidate package) =>
-        package.Assembly.GetExportedTypes()
-            .Where(t => t.GetCustomAttribute<DocumentAttribute>() is not null)
-            .Select(t => DocumentModelBuilder.FromType(package.Manifest.Name, t))
-            .ToList();
+    /// <summary>
+    /// The documents a package declares. False, with the reason, when one of them is badly
+    /// declared or a reference does not point at a catalog of the package.
+    /// </summary>
+    private static bool TryReadDocuments(Candidate package, out List<DocumentDescription> documents, out string problem)
+    {
+        documents = [];
+        try
+        {
+            documents = [.. package.Assembly.GetExportedTypes()
+                .Where(t => t.GetCustomAttribute<DocumentAttribute>() is not null)
+                .Select(t => DocumentModelBuilder.FromType(package.Manifest.Name, t))];
+        }
+        // Only what is wrong with a catalog or a reference: any other bad declaration stops the start, as it always did.
+        catch (DocumentModelBuilder.CatalogDeclarationException badly)
+        {
+            problem = badly.Message;
+            return false;
+        }
+        problem = DocumentModelBuilder.ReferenceProblem(documents) ?? "";
+        return problem.Length == 0;
+    }
 }

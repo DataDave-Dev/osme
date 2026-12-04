@@ -103,7 +103,7 @@ public class TicketAttentionTests
             ticket.GetProperty("transitions").EnumerateArray().Select(t =>
                 $"{t.GetProperty("from").GetString()}>{t.GetProperty("to").GetString()} {t.GetProperty("label").GetString()}"));
         var fields = ticket.GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("name").GetString()!);
-        Assert.Equal(["title", "description", "priority", "solution", "assignee_id", "status", "created_at"], fields.Keys);
+        Assert.Equal(["title", "description", "priority_id", "solution", "assignee_id", "status", "created_at"], fields.Keys);
         Assert.Equal(
             ("Solución", "long_text", 10_000, false, "resolved"),
             (fields["solution"].GetProperty("label").GetString(), fields["solution"].GetProperty("type").GetString(),
@@ -302,16 +302,21 @@ public class TicketAttentionTests
     public async Task Editing_follows_the_rules_of_creating_an_option_that_does_not_exist_is_refused_and_an_empty_one_goes_back_to_its_default()
     {
         await using var desk = await Desk.StartAsync();
-        var raised = await ApiTests.Send(desk.Administrator, HttpMethod.Post, Tickets, new { title = "Printer down", priority = "high" });
-        var ticket = raised.Body.GetProperty("data");
+        // The option field of the module is now the tone of a priority (change 0-3-2).
+        const string priorities = "/api/docs/itdesk.priority";
+        var added = await ApiTests.Send(desk.Administrator, HttpMethod.Post, priorities, new { name = "Puede esperar", tone = "info" });
+        var priority = added.Body.GetProperty("data");
+        var id = priority.GetProperty("id").GetString();
 
-        var refused = await PatchAsync(desk.Administrator, ticket, new { priority = "urgent", version = 1 });
-        AssertInvalid(refused, "priority", "invalid_option");
-        Assert.Equal(["low", "normal", "high"], refused.Body.GetProperty("error").GetProperty("fields")[0].GetProperty("options").EnumerateArray().Select(o => o.GetString()));
+        var refused = await ApiTests.Send(desk.Administrator, HttpMethod.Patch, $"{priorities}/{id}", new { tone = "loud", version = 1 });
+        AssertInvalid(refused, "tone", "invalid_option");
+        Assert.Equal(
+            ["neutral", "info", "success", "warning", "danger"],
+            refused.Body.GetProperty("error").GetProperty("fields")[0].GetProperty("options").EnumerateArray().Select(o => o.GetString()));
 
         // Empty means the default, when creating and when editing (change 0-3-1, decision 16.10).
-        var emptied = await ChangeAsync(desk.Administrator, ticket, new() { ["priority"] = "" });
-        Assert.Equal("normal", emptied.GetProperty("priority").GetString());
+        var emptied = await ApiTests.Send(desk.Administrator, HttpMethod.Patch, $"{priorities}/{id}", new { tone = "", version = 1 });
+        Assert.Equal("neutral", emptied.Body.GetProperty("data").GetProperty("tone").GetString());
     }
 
     [Fact]
@@ -352,8 +357,9 @@ public class TicketAttentionTests
         var ticket = (await ApiTests.Send(administrator, HttpMethod.Get, Tickets)).Body.GetProperty("data")[0];
 
         Assert.Equal(
-            ("From before", "As it was", "high", "open", null, 1),
-            (ticket.GetProperty("title").GetString(), ticket.GetProperty("description").GetString(), ticket.GetProperty("priority").GetString(),
+            ("From before", "As it was", "Alta", "open", null, 1),
+            (ticket.GetProperty("title").GetString(), ticket.GetProperty("description").GetString(),
+                ticket.GetProperty("priority_id").GetProperty("name").GetString(),
                 Status(ticket), Assignee(ticket), ticket.GetProperty("version").GetInt32()));
         Assert.Equal(JsonValueKind.Null, ticket.GetProperty("solution").ValueKind);
         // And it can be attended like any other.

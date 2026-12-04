@@ -12,8 +12,19 @@ namespace Osme.Host;
 /// (change 0-3-1, decisions 7, 8, 15.9 and 15.10). Nothing here changes the log.
 /// </summary>
 public sealed class ChangeLogApi(
-    ChangeLog log, IReadOnlyDictionary<string, DocumentDescription> documents, Accounts accounts, TimeProvider clock)
+    ChangeLog log, IReadOnlyDictionary<string, DocumentDescription> documents, Accounts accounts, DocumentStore store, TimeProvider clock)
 {
+    /// <summary>
+    /// What an identifier in the log is shown as: the name of an account, or of a value of a
+    /// catalog. Never the identifier itself where a name is known.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(CancellationToken cancel)
+    {
+        var names = new Dictionary<Guid, string>(await accounts.NamesAsync(cancel));
+        foreach (var (id, name) in await store.ValueNamesAsync(documents.Values.Where(d => d.IsCatalog), cancel)) names[id] = name;
+        return names;
+    }
+
     /// <summary>How many changes the screen shows; to see more one filters or exports.</summary>
     public const int ViewLimit = 100;
 
@@ -68,7 +79,7 @@ public sealed class ChangeLogApi(
             if (!TryFilter(context.Request, out var filter, out var errors)) return Api.Invalid(errors);
 
             var entries = await log.ListAsync(filter, ViewLimit, cancel);
-            var names = await accounts.NamesAsync(cancel);
+            var names = await NamesAsync(cancel);
             return Api.Ok(new
             {
                 Entries = entries.Select(entry => new
@@ -123,18 +134,44 @@ public sealed class ChangeLogApi(
             return entry.Changes.Select(change => new ShownChange(
                 change.Field, AttachmentLabel, FileText(change.Old, change.Size), FileText(change.New, change.Size)));
 
-        var fields = documents.GetValueOrDefault(entry.DocumentKey)?.Fields.ToDictionary(f => f.Name);
+        var document = documents.GetValueOrDefault(entry.DocumentKey);
+        var fields = document?.Fields.ToDictionary(f => f.Name);
         return entry.Changes.Select(change =>
         {
+            // What the engine keeps of a value of a catalog is no field of its document (change 0-3-2, decision 18).
+            if (document?.IsCatalog == true && CatalogLabels.TryGetValue(change.Field, out var label))
+                return new ShownChange(change.Field, label, YesOrNo(change.Old), YesOrNo(change.New));
             var field = fields?.GetValueOrDefault(change.Field);
+            // A field a reference took the place of reads as that reference does now (change 0-3-2, decision 21).
+            if (field is null && document?.Fields.FirstOrDefault(f => f.Replaces == change.Field) is { } now)
+                return new ShownChange(change.Field, now.Label, Before(now, change.Old), Before(now, change.New));
             return new ShownChange(
                 change.Field, field?.Label ?? change.Field, Text(field, change.Old, names), Text(field, change.New, names));
         });
     }
 
+    // ponytail: fixed here like every other text of the server, until the texts move out of the code (change 0-4-1).
+    private static readonly Dictionary<string, string> CatalogLabels = new()
+    {
+        [DocumentModelBuilder.IsActive] = "Activo",
+        [DocumentModelBuilder.IsDefault] = "Predeterminado",
+        [DocumentModelBuilder.Position] = "Lugar",
+    };
+
+    /// <summary>
+    /// An option of a field that is gone, by the name the factory value that stands for it was
+    /// born with; what no factory value stands for, as it was stored.
+    /// </summary>
+    private string? Before(FieldDescription reference, string? option) =>
+        option is null ? null
+        : documents.GetValueOrDefault(reference.Reference!)?.Catalog?.FactoryValues.FirstOrDefault(v => v.Replaces == option)?.Name ?? option;
+
+    /// <summary>A yes or a no as a person reads it; a place in the order stays the number it is.</summary>
+    private static string? YesOrNo(string? value) => value switch { "true" => "Sí", "false" => "No", _ => value };
+
     private static string? Text(FieldDescription? field, string? value, IReadOnlyDictionary<Guid, string> names) =>
         value is null ? null
-        : field?.Type == FieldType.Account ? Guid.TryParse(value, out var id) && names.TryGetValue(id, out var name) ? name : value
+        : field?.Type is FieldType.Account or FieldType.Reference ? Guid.TryParse(value, out var id) && names.TryGetValue(id, out var name) ? name : value
         : field?.Options?.FirstOrDefault(o => o.Value == value)?.Label ?? value;
 
     /// <summary>The name of a file with its size as a person reads it: "captura.png (47 KB)".</summary>
@@ -156,7 +193,7 @@ public sealed class ChangeLogApi(
         await writer.WriteAsync(Row(Columns));
         // The names are asked for once, before the log starts to be read: nothing else takes a
         // connection while the file travels.
-        var names = await accounts.NamesAsync(cancel);
+        var names = await NamesAsync(cancel);
         await foreach (var entry in log.StreamAsync(filter, null, cancel))
         {
             string[] start =
@@ -186,7 +223,7 @@ public sealed class ChangeLogApi(
     private async IAsyncEnumerable<IReadOnlyList<object?>> RowsAsync(
         ChangeLogFilter filter, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
     {
-        var names = await accounts.NamesAsync(cancel);
+        var names = await NamesAsync(cancel);
         await foreach (var entry in log.StreamAsync(filter, null, cancel))
         {
             object?[] start =

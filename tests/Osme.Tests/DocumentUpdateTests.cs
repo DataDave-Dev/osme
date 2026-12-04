@@ -177,7 +177,7 @@ public class DocumentUpdateTests
         }
         Assert.Equal("Mine", (await ReadAsync(worker, Id(job))).GetProperty("title").GetString());
         // A refused change leaves nothing in the log: only the creation is there.
-        Assert.Equal("create", await server.Database.ScalarAsync<string>("SELECT string_agg(action, ',') FROM core.change_log"));
+        Assert.Equal("create", await server.Database.ScalarAsync<string>("SELECT string_agg(action, ',') FROM core.change_log WHERE document_key = 'gamma.job'"));
     }
 
     [Fact]

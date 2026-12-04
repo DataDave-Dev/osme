@@ -10,7 +10,7 @@ public class TicketTests
     private const string Tickets = "/api/docs/itdesk.ticket";
 
     [Fact]
-    public async Task A_ticket_without_priority_is_stored_as_normal_with_its_date()
+    public async Task A_ticket_without_priority_is_stored_with_the_default_one_and_its_date()
     {
         await using var database = await TestDatabase.CreateAsync();
         await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
@@ -20,8 +20,9 @@ public class TicketTests
 
         Assert.Equal(HttpStatusCode.Created, status);
         var ticket = body.GetProperty("data");
-        Assert.Equal(("No sound", "Laptop speakers stopped working", "normal"),
-            (ticket.GetProperty("title").GetString(), ticket.GetProperty("description").GetString(), ticket.GetProperty("priority").GetString()));
+        Assert.Equal(("No sound", "Laptop speakers stopped working", "Media"),
+            (ticket.GetProperty("title").GetString(), ticket.GetProperty("description").GetString(),
+                ticket.GetProperty("priority_id").GetProperty("name").GetString()));
         Assert.Equal(JsonValueKind.String, ticket.GetProperty("created_at").ValueKind);
     }
 
@@ -31,13 +32,15 @@ public class TicketTests
         await using var database = await TestDatabase.CreateAsync();
         await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
         var client = await app.AdministratorAsync();
-        foreach (var (title, priority) in new[] { ("first", "low"), ("second", "normal"), ("third", "high") })
-            await ApiTests.Send(client, HttpMethod.Post, Tickets, new { title, priority });
+        var priorities = (await ApiTests.Send(client, HttpMethod.Get, $"{Tickets}/fields/priority_id/values")).Body.GetProperty("data")
+            .EnumerateArray().ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("id").GetString());
+        foreach (var (title, priority) in new[] { ("first", "Baja"), ("second", "Media"), ("third", "Alta") })
+            await ApiTests.Send(client, HttpMethod.Post, Tickets, new { title, priority_id = priorities[priority] });
 
         var list = (await ApiTests.Send(client, HttpMethod.Get, Tickets)).Body.GetProperty("data");
 
-        Assert.Equal([("third", "high"), ("second", "normal"), ("first", "low")],
-            list.EnumerateArray().Select(t => (t.GetProperty("title").GetString()!, t.GetProperty("priority").GetString()!)));
+        Assert.Equal([("third", "Alta"), ("second", "Media"), ("first", "Baja")],
+            list.EnumerateArray().Select(t => (t.GetProperty("title").GetString()!, t.GetProperty("priority_id").GetProperty("name").GetString()!)));
         Assert.All(list.EnumerateArray(), t => Assert.True(t.TryGetProperty("created_at", out _)));
     }
 
@@ -49,7 +52,7 @@ public class TicketTests
         await using (var app = new OsmeApp(database.ConnectionString, Repo.Packages))
         {
             var client = await app.AdministratorAsync();
-            await ApiTests.Send(client, HttpMethod.Post, Tickets, new { title = "Still here", priority = "high" });
+            await ApiTests.Send(client, HttpMethod.Post, Tickets, new { title = "Still here" });
             before = (await ApiTests.Send(client, HttpMethod.Get, Tickets)).Body.GetProperty("data").GetRawText();
         }
 
@@ -75,7 +78,7 @@ public class TicketTests
         // The core keeps only its own ten tables; nothing of ItDesk leaks into it.
         Assert.Equal(
             "core.attachment,core.change_log,core.comment,core.company,core.role,core.role_permission,core.role_user_account,core.session,core.setting,"
-            + "core.user_account,itdesk.ticket",
+            + "core.user_account,itdesk.priority,itdesk.ticket",
             tables);
     }
 
@@ -213,7 +216,8 @@ public class TicketTests
         await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
         await app.AdministratorAsync();
         await database.ScalarAsync<object>(
-            "INSERT INTO itdesk.ticket (id, title, priority, created_at, updated_at) VALUES (gen_random_uuid(), 'From 0-1-1', 'normal', now(), now())");
+            "INSERT INTO itdesk.ticket (id, title, priority_id, created_at, updated_at) "
+            + "SELECT gen_random_uuid(), 'From 0-1-1', id, now(), now() FROM itdesk.priority WHERE is_default");
 
         Assert.Equal(["From 0-1-1"], await TitlesAsync(await AccountAsync(database, app, "technician", Technician)));
         Assert.Empty(await TitlesAsync(await AccountAsync(database, app, "requester", Requester)));

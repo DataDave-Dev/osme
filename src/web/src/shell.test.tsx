@@ -351,3 +351,59 @@ test.each(['#/access-settings/anything', '#/access-settings/new'])('%s is no rec
   expect(within(crumbs).getByText('Ajustes de acceso')).toHaveAttribute('aria-current', 'page')
   expect(crumbs.querySelectorAll('[aria-current]')).toHaveLength(1)
 })
+
+// ---- The catalogs of a module (change 0-3-2, decision 10) ----
+
+const kinds = { key: 'sample.kind', label: 'Kind', pluralLabel: 'Kinds', package: 'sample', isCatalog: true }
+const work = { key: request.key, label: request.label, package: request.package }
+
+test('the catalogs of a module go under their own title, after its documents', async () => {
+  serve({ ...frame(), 'GET /api/meta': ok([kinds, work]), ...screens })
+  open('#/sample.request')
+
+  await screen.findByRole('cell', { name: 'Only' })
+
+  expect(options()).toEqual(['Request', 'Kinds', 'Usuarios', 'Roles', 'Ajustes de acceso'])
+  const catalogs = within(sidebar()).getByRole('list', { name: 'Catálogos' })
+  expect(within(catalogs).getAllByRole('link').map((link) => link.textContent)).toEqual(['Kinds'])
+  expect(within(catalogs).getByRole('link', { name: 'Kinds' })).toHaveAttribute('href', '#/sample.kind')
+  // The title is one of the module: the groups are still the module and the core.
+  expect(within(sidebar()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sample module', 'Acceso'])
+})
+
+test('a module of which the account sees no catalog shows no title of catalogs', async () => {
+  serve({ ...frame(), ...screens })
+  open('#/sample.request')
+
+  await screen.findByRole('cell', { name: 'Only' })
+
+  expect(within(sidebar()).queryByText('Catálogos')).not.toBeInTheDocument()
+})
+
+test('an account that only sees catalogs of a module gets its group with them alone', async () => {
+  serve({
+    ...frame(), 'GET /api/meta': ok([kinds]),
+    'GET /api/meta/sample.kind': ok({ ...request, ...kinds, catalog: { nameMaxLength: 20, toneField: null } }),
+    'GET /api/docs/sample.kind': ok([]),
+  })
+  open('#/sample.kind')
+
+  await screen.findByText('Todavía no hay ninguno.')
+
+  expect(options().slice(0, 1)).toEqual(['Kinds'])
+  expect(within(sidebar()).getByRole('list', { name: 'Catálogos' })).toBeInTheDocument()
+  expect(within(sidebar()).queryByRole('link', { name: 'Request' })).not.toBeInTheDocument()
+  expect(within(sidebar()).getByRole('link', { name: 'Kinds' })).toHaveAttribute('aria-current', 'page')
+})
+
+test('the search finds a catalog under the title of its module', async () => {
+  serve({ ...frame(), 'GET /api/meta': ok([kinds, work]), ...screens })
+  open('#/sample.request')
+  await screen.findByRole('cell', { name: 'Only' })
+
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar opción' }), 'kin')
+
+  expect(options()).toEqual(['Kinds'])
+  expect(within(sidebar()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sample module'])
+})
+

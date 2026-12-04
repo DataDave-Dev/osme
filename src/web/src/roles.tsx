@@ -121,10 +121,11 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
     else setGranted([...without([read]), { key: read, scope: see }])
   }
 
-  function setAction(read: string, action: string, on: boolean) {
+  function setAction(read: string, action: string, on: boolean, ownOnly = true) {
     if (!on) return setGranted(without([action]))
     // Doing something to a document requires seeing it, at least one's own records: marking it marks that too.
-    const seeing: Grant[] = scopeOf(read) ? [] : [{ key: read, scope: 'own' }]
+    // The values of a catalog are of nobody: there, seeing is seeing all of them.
+    const seeing: Grant[] = scopeOf(read) ? [] : [{ key: read, scope: ownOnly ? 'own' : 'all' }]
     setGranted([...without([action]), ...seeing, { key: action, scope: 'all' }])
   }
 
@@ -242,7 +243,7 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
                     <legend>
                       {document.label}: {t('see')}
                     </legend>
-                    {(['none', 'own', 'all'] as const).map((option) => (
+                    {(['none', 'own', 'all'] as const).filter((option) => option !== 'own' || document.readOwn !== false).map((option) => (
                       <label key={option} className="choice">
                         <input
                           type="radio"
@@ -259,11 +260,12 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
                       <input
                         type="checkbox"
                         checked={scopeOf(action.key) !== undefined}
-                        onChange={(event) => setAction(document.read, action.key, event.target.checked)}
+                        onChange={(event) => setAction(document.read, action.key, event.target.checked, document.readOwn !== false)}
                       />
                       <span>
                         {document.label}: {action.label}
-                        <span className="hint">{action.hint}</span>
+                        {/* The hint speaks of the own ones: where there are none it is not said. */}
+                        {document.readOwn !== false && <span className="hint">{action.hint}</span>}
                       </span>
                     </label>
                   ))}

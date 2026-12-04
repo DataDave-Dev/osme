@@ -42,11 +42,27 @@ public static partial class DocumentModelBuilder
         {
             var field = property.GetCustomAttribute<FieldAttribute>();
             if (field is null) continue;
-            fields.Add(ToField(type, property, field));
+            fields.Add(ToField(package, type, property, field, document.Catalog));
+        }
+
+        // The name the engine gives each foreign key has to fit in what the database takes: a longer one is
+        // kept cut, never found again, and the next start would stop. The longest fixed column is company_id.
+        const int longestInDatabase = 63;
+        string Key(string column) => $"fk_{name}__{column}";
+        if (Key("company_id").Length > longestInDatabase)
+        {
+            var tooLong = $"{type.FullName}: '{name}' is too long a name: its keys would not fit in {longestInDatabase} characters.";
+            throw document.Catalog ? new CatalogDeclarationException(tooLong) : new ArgumentException(tooLong);
+        }
+        foreach (var field in fields.Where(f => f.Type is FieldType.Account or FieldType.Reference && Key(f.Name).Length > longestInDatabase))
+        {
+            var problem = $"{type.FullName}: '{name}' and '{field.Name}' are too long together: the key would not fit in {longestInDatabase} characters.";
+            throw field.Type == FieldType.Reference ? new CatalogDeclarationException(problem) : new ArgumentException(problem);
         }
 
         var states = StatesOf(type);
         var transitions = TransitionsOf(type, states);
+        var catalog = CatalogOf(type, document, fields, states);
         foreach (var field in fields)
             if (field.RequiredIn?.FirstOrDefault(state => states?.Any(s => s.Value == state) != true) is { } missing)
                 throw new ArgumentException(
@@ -76,7 +92,7 @@ public static partial class DocumentModelBuilder
 
         return new DocumentDescription(
             package, name, document.Label, fields, document.PluralLabel, document.Description, document.Icon, states, transitions,
-            document.Comments, document.Attachments);
+            document.Comments, document.Attachments, catalog);
     }
 
     private static List<StateDescription>? StatesOf(Type type)
@@ -134,7 +150,7 @@ public static partial class DocumentModelBuilder
 
     public static bool IsIdentifier(string value) => Identifier().IsMatch(value);
 
-    private static FieldDescription ToField(Type type, PropertyInfo property, FieldAttribute field)
+    private static FieldDescription ToField(string package, Type type, PropertyInfo property, FieldAttribute field, bool inCatalog)
     {
         var where = $"{type.FullName}.{property.Name}";
         if (property.PropertyType != typeof(string))
@@ -144,6 +160,12 @@ public static partial class DocumentModelBuilder
         RequireIdentifier(name, where);
         if (FixedColumns.Contains(name) || ReservedColumns.Contains(name))
             throw new ArgumentException($"{where}: '{name}' is a column the engine already provides.");
+        if (inCatalog && CatalogColumns.Contains(name))
+            throw new CatalogDeclarationException($"{where}: '{name}' is a column the engine already provides.");
+
+        if (field.Reference is not null) return ToReference(package, where, name, field);
+        if (field.Replaces is not null)
+            throw new CatalogDeclarationException($"{where}: only a reference field replaces another one.");
 
         if (field.Account)
         {

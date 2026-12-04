@@ -592,6 +592,40 @@ test('a document added to the catalog shows up in the editor without touching th
   expect(screen.getByRole('group', { name: 'Request: Ver' })).toBeInTheDocument()
 })
 
+test('a catalog is offered like any document, without the scope of the own ones, and marking an action marks seeing all', async () => {
+  const withCatalog: PermissionCatalog = {
+    ...catalog,
+    packages: [{
+      ...catalog.packages[0]!,
+      documents: [
+        ...catalog.packages[0]!.documents,
+        { key: 'sample.kind', label: 'Kind', read: 'sample.kind.read', create: 'sample.kind.create', update: 'sample.kind.update', history: 'sample.kind.history', readOwn: false },
+      ],
+    }],
+  }
+  const fetchMock = open('#/roles/new', {
+    'GET /api/roles': ok([admin]), 'GET /api/permissions': ok(withCatalog), 'POST /api/roles': ok(role({ id: 'r-new', name: 'Kinds' })),
+  })
+
+  const see = within(await screen.findByRole('group', { name: 'Kind: Ver' }))
+  expect(see.getAllByRole('radio').map((radio) => (radio as HTMLInputElement).labels![0]!.textContent)).toEqual(['No', 'Todos'])
+  // Any other document keeps its three.
+  expect(within(screen.getByRole('group', { name: 'Request: Ver' })).getAllByRole('radio')).toHaveLength(3)
+
+  await userEvent.type(screen.getByLabelText(/Nombre/), 'Kinds')
+  await userEvent.click(screen.getByRole('checkbox', { name: /Kind: Modificar/ }))
+
+  expect(see.getByRole('radio', { name: 'Todos' })).toBeChecked()
+  // Nothing is said of the own ones where there are none.
+  expect(screen.getByRole('checkbox', { name: /Kind: Modificar/ }).closest('label')).not.toHaveTextContent('propios')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+  await waitFor(() => expect(sent(fetchMock, 'POST', '/api/roles')).toEqual([
+    { name: 'Kinds', permissions: [{ key: 'sample.kind.read', scope: 'all' }, { key: 'sample.kind.update', scope: 'all' }] },
+  ]))
+})
+
 test('a document that takes a conversation offers the permission to comment, which marks seeing the own ones', async () => {
   const talking: PermissionCatalog = {
     ...catalog,

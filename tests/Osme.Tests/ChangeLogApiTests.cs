@@ -77,11 +77,23 @@ public class ChangeLogApiTests
         Assert.Equal(JsonValueKind.Null, response.Body.GetProperty("data").ValueKind);
     }
 
+    // An installation is born with the four priorities of ItDesk in its log, with no account (change 0-3-2, decision 18).
+    private const int FactoryValues = 4;
+    private const string FactoryCatalog = "itdesk.priority";
+
+    /// <summary>The entries of the log that are of what was done in the test, not of the values the installation arrives with.</summary>
+    private static JsonElement[] Worked(JsonElement entries) =>
+        [.. entries.EnumerateArray().Where(e => e.GetProperty("document").GetProperty("key").GetString() != FactoryCatalog)];
+
+    private static string[] Movements(IEnumerable<JsonElement> entries) => [.. entries.Select(Movement)];
+
+    private static string Movement(JsonElement e) =>
+        $"{e.GetProperty("action").GetString()} {e.GetProperty("by").GetString()}: " + string.Join("; ", e.GetProperty("changes").EnumerateArray()
+            .Select(c => $"{c.GetProperty("label").GetString()} {c.GetProperty("old").GetString()}>{c.GetProperty("new").GetString()}"));
+
     /// <summary>Each movement as "action by: field old>new; ...".</summary>
     private static string[] Movements(JsonElement entries) =>
-        [.. entries.EnumerateArray().Select(e =>
-            $"{e.GetProperty("action").GetString()} {e.GetProperty("by").GetString()}: " + string.Join("; ", e.GetProperty("changes").EnumerateArray()
-                .Select(c => $"{c.GetProperty("label").GetString()} {c.GetProperty("old").GetString()}>{c.GetProperty("new").GetString()}")))];
+        Movements(entries.EnumerateArray());
 
     [Fact]
     public async Task The_history_of_a_record_brings_each_movement_newest_first_with_who_when_and_what()
@@ -146,14 +158,19 @@ public class ChangeLogApiTests
         Assert.Equal(HttpStatusCode.OK, log.Status);
         var entries = log.Body.GetProperty("data").GetProperty("entries");
         Assert.Equal(
-            ["update Ana Admin: Title Paint the door>Paint the gate", "create Ana Admin: Title >Paint the door"], Movements(entries));
-        Assert.All(entries.EnumerateArray(), e => Assert.Equal(
+            ["update Ana Admin: Title Paint the door>Paint the gate", "create Ana Admin: Title >Paint the door"], Movements(Worked(entries)));
+        // Below them, what the installation was born with: by nobody.
+        Assert.Equal(
+            ["create : Nombre >Crítica; Tono >Urgente", "create : Nombre >Alta; Tono >Atención", "create : Nombre >Media; Tono >Neutro",
+             "create : Nombre >Baja; Tono >Información"],
+            Movements(entries.EnumerateArray().Skip(2)));
+        Assert.All(Worked(entries), e => Assert.Equal(
             ("gamma.job", "Job", id),
             (e.GetProperty("document").GetProperty("key").GetString(), e.GetProperty("document").GetProperty("label").GetString(),
                 e.GetProperty("recordId").GetString())));
         // What the filter offers: every document of the loaded packages.
         Assert.Equal(
-            ["gamma.job", "gamma.report", "itdesk.ticket"],
+            ["gamma.job", "gamma.report", "itdesk.priority", "itdesk.ticket"],
             log.Body.GetProperty("data").GetProperty("documents").EnumerateArray().Select(d => d.GetProperty("key").GetString()));
     }
 
@@ -168,7 +185,7 @@ public class ChangeLogApiTests
 
         var log = await ApiTests.Send(reader, HttpMethod.Get, Log);
 
-        Assert.Equal(["create Ana Admin: Title >Out of reach"], Movements(log.Body.GetProperty("data").GetProperty("entries")));
+        Assert.Equal(["create Ana Admin: Title >Out of reach"], Movements(Worked(log.Body.GetProperty("data").GetProperty("entries"))));
     }
 
     [Fact]
@@ -206,7 +223,8 @@ public class ChangeLogApiTests
 
         var lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal("\"Fecha\",\"Cuenta\",\"Documento\",\"Registro\",\"Acción\",\"Campo\",\"Antes\",\"Después\"", lines[0]);
-        Assert.Equal(3, lines.Length);
+        // The heading, the two of the test and, of each factory value, its name and its tone.
+        Assert.Equal(3 + FactoryValues * 2, lines.Length);
         Assert.EndsWith($",\"Ana Admin\",\"Job\",\"{id}\",\"Edición\",\"Title\",\"Revisión del \"\"servidor\"\", línea 2\",\"Año nuevo\"", lines[1]);
         Assert.EndsWith($",\"Ana Admin\",\"Job\",\"{id}\",\"Alta\",\"Title\",\"\",\"Revisión del \"\"servidor\"\", línea 2\"", lines[2]);
         Assert.Matches("^\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z\",", lines[1]);
@@ -249,7 +267,7 @@ public class ChangeLogApiTests
         Assert.Equal(100, Count(await ApiTests.Send(server.Administrator, HttpMethod.Get, Log)));
         Assert.Equal(100, Count(await ApiTests.Send(server.Administrator, HttpMethod.Get, $"{Log}?document=gamma.report")));
         Assert.Equal(1, Count(await ApiTests.Send(server.Administrator, HttpMethod.Get, $"{Log}?document=gamma.job")));
-        Assert.Equal(2, Count(await ApiTests.Send(server.Administrator, HttpMethod.Get, $"{Log}?from={recent}&to={tomorrow}")));
+        Assert.Equal(2 + FactoryValues, Count(await ApiTests.Send(server.Administrator, HttpMethod.Get, $"{Log}?from={recent}&to={tomorrow}")));
         Assert.Equal(1, Count(await ApiTests.Send(server.Administrator, HttpMethod.Get, $"{Log}?document=gamma.report&from={recent}")));
         Assert.Equal(100, Count(await ApiTests.Send(server.Administrator, HttpMethod.Get, $"{Log}?to={old}")));
         Assert.Equal(0, Count(await ApiTests.Send(server.Administrator, HttpMethod.Get, $"{Log}?document=nothing.here")));
@@ -259,7 +277,7 @@ public class ChangeLogApiTests
         Assert.Equal(151, Rows(reports));
         Assert.DoesNotContain(job, reports);
         Assert.Equal(150, Rows(await server.ExportAsync(server.Administrator, $"?document=gamma.report&to={old}")));
-        Assert.Equal(152, Rows(await server.ExportAsync(server.Administrator)));
+        Assert.Equal(152 + FactoryValues * 2, Rows(await server.ExportAsync(server.Administrator)));
     }
 
     [Theory]
@@ -291,6 +309,6 @@ public class ChangeLogApiTests
         var answer = await ApiTests.Send(server.Administrator, new HttpMethod(method), url, new { changes = "[]" });
 
         Assert.True(answer.Status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, answer.Status.ToString());
-        Assert.Equal(1L, await server.Database.ScalarAsync<long>("SELECT count(*) FROM core.change_log"));
+        Assert.Equal(1L + FactoryValues, await server.Database.ScalarAsync<long>("SELECT count(*) FROM core.change_log"));
     }
 }

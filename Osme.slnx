@@ -42,6 +42,27 @@
   <Folder Name="/tests/TestPackages/Orphan/">
     <Project Path="tests/TestPackages/Orphan/Osme.TestPackages.Orphan.csproj" />
   </Folder>
+  <Folder Name="/tests/TestPackages/BadShelf/">
+    <Project Path="tests/TestPackages/BadShelf/Osme.TestPackages.BadShelf.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/OwnShelf/">
+    <Project Path="tests/TestPackages/OwnShelf/Osme.TestPackages.OwnShelf.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/BadPlain/">
+    <Project Path="tests/TestPackages/BadPlain/Osme.TestPackages.BadPlain.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/PlainShelf/">
+    <Project Path="tests/TestPackages/PlainShelf/Osme.TestPackages.PlainShelf.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/StagedShelf/">
+    <Project Path="tests/TestPackages/StagedShelf/Osme.TestPackages.StagedShelf.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/Shelf/">
+    <Project Path="tests/TestPackages/Shelf/Osme.TestPackages.Shelf.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/ShelfOld/">
+    <Project Path="tests/TestPackages/ShelfOld/Osme.TestPackages.ShelfOld.csproj" />
+  </Folder>
   <Folder Name="/tests/TestPackages/Talk/">
     <Project Path="tests/TestPackages/Talk/Osme.TestPackages.Talk.csproj" />
   </Folder>

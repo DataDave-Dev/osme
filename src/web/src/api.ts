@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-export type FieldType = 'text' | 'long_text' | 'option' | 'datetime' | 'state' | 'account'
+export type FieldType = 'text' | 'long_text' | 'option' | 'datetime' | 'state' | 'account' | 'reference'
 
 /** What a state means at a glance (decision 0032). */
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
@@ -26,6 +26,8 @@ export interface FieldDescription {
   requiredIn?: string[] | null
   /** False for what a record is never born with: the form to create does not ask for it. */
   inCreate?: boolean
+  /** The catalog a reference field points at, by its key. */
+  reference?: string | null
 }
 
 export interface StateDescription {
@@ -53,6 +55,8 @@ export interface DocumentSummary {
   pluralLabel?: string | null
   /** Its icon, by name in the icon set of the interface. */
   icon?: string | null
+  /** A catalog goes under its own title in the navigation of its module. */
+  isCatalog?: boolean
 }
 
 export interface PackageSummary {
@@ -75,6 +79,8 @@ export interface DocumentDescription extends DocumentSummary {
   comments?: boolean
   attachments?: boolean
   canComment?: boolean
+  /** Only of a catalog: how long the name of a value can be and which of its fields says the tone of each. */
+  catalog?: { nameMaxLength: number; toneField: string | null } | null
 }
 
 /** An account as a record that points at it shows it. The system account has no name of a person. */
@@ -83,7 +89,26 @@ export interface AccountReference {
   name: string | null
 }
 
-export type RecordValue = string | number | AccountReference | null
+/** A value of a catalog as a record that points at it shows it: by name, with its tone when its catalog has one. */
+export interface ValueReference {
+  id: string
+  name: string | null
+  tone: string | null
+}
+
+/** A value a reference field offers to choose. */
+export interface CatalogValue {
+  id: string
+  name: string
+  tone: string | null
+  isDefault: boolean
+}
+
+/** What is done to a value of a catalog besides editing it. */
+export type CatalogAction = 'deactivate' | 'activate' | 'make-default'
+
+// A yes or a no is only what the engine keeps of a value of a catalog: whether it is active and whether it is the default.
+export type RecordValue = string | number | boolean | AccountReference | ValueReference | null
 
 /** A record carries the version that was read: a change says it back, so two people do not overwrite each other. */
 export type DocumentRecord = { id: string; version: number } & Record<string, RecordValue>
@@ -257,7 +282,8 @@ export interface PermissionCatalog {
     name: string
     label: string
     /** `comment` only where the document takes a conversation: elsewhere there is nothing to grant. */
-    documents: { key: string; label: string; read: string; create: string; update: string; history: string; comment?: string | null }[]
+    /** `readOwn` false where seeing only one's own means nothing: a catalog. */
+    documents: { key: string; label: string; read: string; create: string; update: string; history: string; comment?: string | null; readOwn?: boolean }[]
   }[]
 }
 
@@ -371,6 +397,15 @@ export const api = {
   /** The accounts a field accepts, for whoever can change the document. */
   fieldAccounts: (key: string, field: string) =>
     call<AccountReference[]>(`/api/docs/${encode(key)}/fields/${encode(field)}/accounts`),
+  /** The active values of the catalog a field points at, in its order, for whoever can create or change the document. */
+  fieldValues: (key: string, field: string) =>
+    call<CatalogValue[]>(`/api/docs/${encode(key)}/fields/${encode(field)}/values`),
+  /** Turns a value of a catalog off or on, or makes it the default, with the version that was read. */
+  catalogAct: (key: string, id: string, action: CatalogAction, version: number) =>
+    call<DocumentRecord>(`/api/docs/${encode(key)}/${encode(id)}/${action}`, json('POST', { version })),
+  /** Moves a value of a catalog one place, with the version that was read. */
+  catalogMove: (key: string, id: string, direction: 'up' | 'down', version: number) =>
+    call<DocumentRecord>(`/api/docs/${encode(key)}/${encode(id)}/move`, json('POST', { version, direction })),
   changeLog: (filter: ChangeLogFilter) => call<ChangeLogPage>(`/api/change-log${changeLogQuery(filter)}`),
   /** Where the file of what the filters show is downloaded from: the formatted workbook, or the plain CSV. */
   changeLogExportUrl: (filter: ChangeLogFilter, format: 'xlsx' | 'csv') =>

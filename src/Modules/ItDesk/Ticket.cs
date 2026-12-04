@@ -39,9 +39,9 @@ public sealed class Ticket
     [Field("Descripción", LongText = true, MaxLength = DescriptionMaxLength)]
     public string? Description { get; set; }
 
-    [Field("Prioridad", Required = true, Options = ["low", "normal", "high"],
-        OptionLabels = ["Baja", "Normal", "Alta"], OptionTones = ["info", "neutral", "danger"], Default = "normal")]
-    public string Priority { get; set; } = "normal";
+    /// <summary>A value of the catalog <see cref="Priority"/>; the default one when it is not said. It took the place of a fixed list.</summary>
+    [Field("Prioridad", Required = true, Reference = "priority", Replaces = "priority")]
+    public string PriorityId { get; set; } = "";
 
     [Field("Solución", LongText = true, MaxLength = SolutionMaxLength, RequiredIn = [Resolved])]
     public string? Solution { get; set; }
