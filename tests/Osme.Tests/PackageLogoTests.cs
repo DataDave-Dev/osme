@@ -144,7 +144,7 @@ public class PackageLogoTests
         var documents = (await ApiTests.Send(administrator, HttpMethod.Get, "/api/meta")).Body.GetProperty("data");
 
         Assert.Equal(
-            ["gamma.job|gamma", "gamma.report|gamma", "itdesk.ticket|itdesk"],
+            ["gamma.job|gamma", "gamma.report|gamma", "itdesk.priority|itdesk", "itdesk.ticket|itdesk"],
             documents.EnumerateArray()
                 .Select(d => $"{d.GetProperty("key").GetString()}|{d.GetProperty("package").GetString()}").Order(StringComparer.Ordinal));
     }

@@ -47,15 +47,20 @@ if (await SystemAccount.EnsureAsync(
 var packagesPath = Path.GetFullPath(
     builder.Configuration["Osme:PackagesPath"] ?? "packages",
     builder.Environment.ContentRootPath);
-var packages = PackageLoader.Load(packagesPath, app.Logger);
-var documents = packages.SelectMany(p => p.Documents).ToDictionary(d => d.Key);
-
 var clock = app.Services.GetRequiredService<TimeProvider>();
 // One clock for the records, their comments and their files: the change log orders them by it.
 var ordered = new OrderedClock(clock);
 var store = new DocumentStore(dataSource, ordered);
-foreach (var document in documents.Values)
-    await store.EnsureStructureAsync(document);
+
+// A document that already has records is not made a catalog: its package is left out, with the ones that depend on it.
+// ponytail: asked of the database while the packages load, one at a time and waited for; it happens once, at the start.
+var packages = PackageLoader.Load(packagesPath, app.Logger, declared =>
+    store.WithRecordsBeforeBeingCatalogsAsync(declared).GetAwaiter().GetResult() is [var first, ..]
+        ? $"'{first.Name}' already has records and cannot be made a catalog"
+        : null);
+var documents = packages.SelectMany(p => p.Documents).ToDictionary(d => d.Key);
+// All of it in one go: the catalogs first, with their factory values, then what points at them.
+await store.EnsureStructureAsync([.. documents.Values], app.Logger);
 
 var dataPath = Path.GetFullPath(builder.Configuration["Osme:DataPath"] ?? "data", builder.Environment.ContentRootPath);
 // Before anything is written or cleared in it: the folder is of one server at a time.
@@ -116,7 +121,7 @@ app.MapGet("/api/packages/{name}/{logo}", (string name, string logo, HttpContext
 });
 
 var changeLog = new ChangeLog(dataSource);
-var changeLogApi = new ChangeLogApi(changeLog, documents, accounts, clock);
+var changeLogApi = new ChangeLogApi(changeLog, documents, accounts, store, clock);
 changeLogApi.MapRoutes(app);
 var documentsApi = new DocumentsApi(documents, store, setup, changeLog, changeLogApi, accounts);
 documentsApi.MapRoutes(app);

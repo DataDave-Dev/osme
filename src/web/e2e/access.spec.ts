@@ -81,7 +81,7 @@ test('from an empty installation to a requester who only sees their own tickets'
   await sections.getByRole('link', { name: 'Roles' }).click()
   await page.getByRole('link', { name: 'Nuevo rol' }).click()
   await page.getByLabel('Nombre', { exact: true }).fill('Consulta de tickets')
-  await page.getByRole('group', { name: /: Ver$/ }).getByLabel('Todos').check()
+  await page.getByRole('group', { name: 'Ticket: Ver' }).getByLabel('Todos').check()
   await page.getByRole('button', { name: 'Guardar' }).click()
   await expect(page.getByRole('heading', { name: 'Consulta de tickets' })).toBeVisible()
   await page.getByRole('link', { name: 'Volver a la lista' }).click()

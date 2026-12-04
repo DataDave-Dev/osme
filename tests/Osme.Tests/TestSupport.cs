@@ -28,6 +28,18 @@ public static class Repo
     /// <summary>One package (talk) with four documents: one takes comments and attachments, one only comments, one only attachments, one neither.</summary>
     public static readonly string TalkPackages = Path.Combine(Root, "artifacts", "test-packages", "talk");
 
+    /// <summary>One package (shelf) with a catalog (kind) and a document (item) that points at it twice.</summary>
+    public static readonly string ShelfPackages = Path.Combine(Root, "artifacts", "test-packages", "shelf");
+
+    /// <summary>The shelf package as it was before: its item has the kind as a fixed list.</summary>
+    public static readonly string ShelfOldPackages = Path.Combine(Root, "artifacts", "test-packages", "shelf-old");
+
+    /// <summary>A package with a document badly declared that is neither a catalog nor a reference: the server must not start.</summary>
+    public static readonly string BadDocumentPackages = Path.Combine(Root, "artifacts", "test-packages", "bad-documents");
+
+    /// <summary>Packages whose catalogs or references are badly declared: none of them may load.</summary>
+    public static readonly string BadCatalogPackages = Path.Combine(Root, "artifacts", "test-packages", "bad-catalogs");
+
     private static readonly Lazy<string> Mixed = new(() =>
     {
         var folder = Directory.CreateTempSubdirectory("osme-mixed-packages-").FullName;

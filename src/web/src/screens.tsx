@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { Plus } from 'lucide-react'
 import { type FormEvent, useRef, useState } from 'react'
-import { api, ApiFailure, type DocumentDescription, type DocumentRecord, type FieldError } from './api'
+import { api, ApiFailure, type DocumentDescription, type DocumentRecord, type FieldError, type ValueReference } from './api'
+import { CatalogTable } from './catalog'
 import { FieldInput, FieldValue } from './fields'
 import { Loading } from './loading'
 import { describeError, t } from './messages'
@@ -64,6 +65,8 @@ export function ListScreen({ documentKey, canCreate = true }: DocumentScreenProp
                   </a>
                 )}
               </EmptyState>
+            ) : document.catalog ? (
+              <CatalogTable document={document} stored={records} onReload={load.retry} />
             ) : (
               <div className="panel table-scroll">
                 <table>
@@ -151,13 +154,20 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
     // A record is not born with everything: what is set later is not asked for, nor sent, when creating.
     .filter((field) => !field.readOnly && (record ? hasControl(field) : field.inCreate !== false))
     .map((field) => (status !== null && field.requiredIn?.includes(status) ? { ...field, required: true } : field))
-  const stored = (field: (typeof fields)[number]) => (record ? textOf(record, field.name) : (field.default ?? shownAtFirst(field)))
+  /** What a record points at through a field, when it points at a value of a catalog. */
+  const pointed = (field: (typeof fields)[number]) =>
+    field.type === 'reference' && record ? (record[field.name] as ValueReference | null) : null
+  const stored = (field: (typeof fields)[number]) =>
+    field.type === 'reference' ? (pointed(field)?.id ?? '') : record ? textOf(record, field.name) : (field.default ?? shownAtFirst(field))
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((field) => [field.name, stored(field)])))
   const drawn = fields.filter(hasControl)
   const [errors, setErrors] = useState<FieldError[]>([])
   const [problem, setProblem] = useState('')
   const [isStale, setIsStale] = useState(false)
   const [saving, setSaving] = useState(false)
+  // The reference fields whose values are still on their way: nothing is sent until they arrive or fail.
+  const [loading, setLoading] = useState<Record<string, boolean>>({})
+  const isLoading = Object.values(loading).some(Boolean)
   // State updates wait for a render; the ref closes the door within the same tick.
   const sending = useRef(false)
   const form = useRef<HTMLFormElement>(null)
@@ -165,6 +175,12 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (sending.current) return
+    // Values that could not be loaded: nothing is saved with that field blank, whether it is required or not.
+    // What says why is beside the field, with its retry: the form adds no notice of its own.
+    const retry = form.current?.querySelector<HTMLElement>('.values-failed button')
+    if (retry) return retry.focus()
+    // The button says it is busy while they are on their way.
+    if (isLoading) return
     const required = drawn.filter((field) => field.required).map((field) => field.name)
     if (holdBack(form.current, required, values, { setErrors, setProblem })) return
     sending.current = true
@@ -232,12 +248,15 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
               field={field}
               value={values[field.name] ?? ''}
               error={error && describeError(error, field)}
+              documentKey={document.key}
+              current={pointed(field)}
               onChange={(value) => setValues((current) => ({ ...current, [field.name]: value }))}
+              onLoading={(isOn) => setLoading((before) => (before[field.name] === isOn ? before : { ...before, [field.name]: isOn }))}
             />
           )
         })}
         <div className="form-actions">
-          <button type="submit" className="primary" disabled={saving}>
+          <button type="submit" className="primary" disabled={saving} aria-disabled={isLoading || undefined}>
             {t(saving ? 'saving' : 'save')}
           </button>
           <a className="button" href={record ? recordPath(document.key, record.id) : listPath(document.key)}>

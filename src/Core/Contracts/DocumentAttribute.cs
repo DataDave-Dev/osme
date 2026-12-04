@@ -27,6 +27,45 @@ public sealed class DocumentAttribute(string label) : Attribute
 
     /// <summary>The records take attached files. A comment carries them only when the document takes both.</summary>
     public bool Attachments { get; set; }
+
+    /// <summary>
+    /// Makes the document a catalog: a list of values the customer runs from the screen. The
+    /// engine gives each value a name that is never repeated, an order, and lets it be turned
+    /// off instead of deleted; one value is the default (decision 0022; change 0-3-2).
+    /// </summary>
+    public bool Catalog { get; set; }
+
+    /// <summary>Maximum length of the name of a value. Every catalog says its own.</summary>
+    public int NameMaxLength { get; set; }
+
+    /// <summary>
+    /// The option field of a catalog whose value is the tone of each value: it travels with the
+    /// name wherever a record shows the value.
+    /// </summary>
+    public string? Tone { get; set; }
+}
+
+/// <summary>
+/// Declares a value a catalog arrives with. It is created the first time the catalog loads and
+/// from then on the customer edits it like any other; it is never written again.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
+public sealed class FactoryValueAttribute(string key, string name) : Attribute
+{
+    /// <summary>Name in snake_case, unique within the catalog. Never shown.</summary>
+    public string Key { get; } = key;
+
+    /// <summary>The name the value is created with.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>The value a record gets when none is chosen. Exactly one per catalog.</summary>
+    public bool Default { get; set; }
+
+    /// <summary>What the value is created with in the fields of the catalog, each as <c>field=value</c>.</summary>
+    public string[] Set { get; set; } = [];
+
+    /// <summary>The option of the field a reference replaces that this value stands for from now on.</summary>
+    public string? Replaces { get; set; }
 }
 
 /// <summary>
@@ -97,4 +136,16 @@ public sealed class FieldAttribute(string label) : Attribute
     /// Its name must end in <c>_id</c>.
     /// </summary>
     public bool Account { get; set; }
+
+    /// <summary>
+    /// Makes the field point at a value of a catalog of the same package, named as the package
+    /// declares it (<c>kind</c>). Its name must end in <c>_id</c>.
+    /// </summary>
+    public string? Reference { get; set; }
+
+    /// <summary>
+    /// The option field of before that this reference takes the place of: its records are moved
+    /// over and its column is dropped, once (change 0-3-2, decision 3).
+    /// </summary>
+    public string? Replaces { get; set; }
 }

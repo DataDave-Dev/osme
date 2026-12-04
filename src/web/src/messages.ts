@@ -26,6 +26,28 @@ const messages = {
   yes: 'Sí',
   no: 'No',
 
+  // A catalog and what points at it (change 0-3-2, decisions 16.24 and 19)
+  catalogs: 'Catálogos',
+  order: 'Orden',
+  moveUp: 'Subir',
+  moveDown: 'Bajar',
+  moveUpOf: 'Subir {name}',
+  moveDownOf: 'Bajar {name}',
+  movedUp: '{name} subió al lugar {n}.',
+  movedDown: '{name} bajó al lugar {n}.',
+  deactivateValue: 'Desactivar',
+  reactivateValue: 'Reactivar',
+  makeDefault: 'Marcar como predeterminado',
+  deactivated: '{name} se desactivó.',
+  reactivated: '{name} se reactivó.',
+  madeDefault: '{name} es ahora el predeterminado.',
+  inactive: 'Inactivo',
+  isDefault: 'Predeterminado',
+  inactiveOption: '{name} (inactivo)',
+  valuesFailed: 'No se pudieron cargar los valores.',
+  'refusal.is_default': 'Para desactivarlo, marca antes otro valor como predeterminado.',
+  'refusal.inactive': 'Un valor desactivado no puede ser el predeterminado. Reactívalo antes.',
+
   // A record: what can be done with it, and its history
   editTitle: 'Editar: {label}',
   take: 'Tomar',
@@ -303,6 +325,9 @@ const messages = {
   'error.invalid_attachment': 'Uno de los archivos ya no está disponible. Quítalo y vuelve a adjuntarlo.',
   'error.empty_comment': 'Escribe un comentario o adjunta un archivo.',
   'error.uploads_running': 'Espera a que terminen de subir los archivos.',
+  'error.name_taken': 'Ya existe un valor con ese nombre.',
+  'error.inactive': 'Ese valor está desactivado. Elige otro.',
+  'error.not_found_reference': 'Ese valor no existe en el catálogo.',
   'error.other': 'El valor no es válido.',
 } as const
 

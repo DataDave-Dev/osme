@@ -42,7 +42,7 @@ Regla completa en [proceso/openspec.md](../../proceso/openspec.md). Cada change 
 | 0-2-6 | `c0-2-6-campos-obligatorios` | Los campos obligatorios llevan asterisco rojo y un obligatorio vacío no deja avanzar ni guardar, en todo el sistema ([decisión 0033](../../decisiones/0033-campos-obligatorios.md)) | Terminado, firmado y archivado el 2026-12-01; la comprobación manual la corrió el agente y la aceptó un desarrollador, sin lector de pantalla ni celular físico |
 | 0-3-1 | `c0-3-1-el-ticket-se-atiende` | Editar con aviso de edición simultánea, asignar, cambiar estado y cerrar con solución; bitácora de cambios con historial y exportación a Excel y CSV | Terminado, firmado y archivado el 2026-12-01 ([decisión 0039](../../decisiones/0039-edicion-bitacora-y-estados.md)); la comprobación manual la corrió el agente y la aceptó un desarrollador, sin WebKit ni Safari, sin celular físico, sin lector de pantalla y sin abrir el Excel en una hoja de cálculo |
 | 0-3-3 | `c0-3-3-el-ticket-se-conversa` | Comentar, notas internas y adjuntar, como piezas del núcleo para cualquier documento | Sale del `0-3-1` el 2026-12-01; detallado el mismo día (design, specs y tareas), con todo decidido y las propuestas de construcción autorizadas. Servidor, interfaz, pruebas de navegador y documentos hechos el 2026-12-02 ([decisión 0041](../../decisiones/0041-comentarios-y-adjuntos.md)); comprobaciones a la vista, trazabilidad (170 escenarios) y tres revisiones independientes hechas ese día; **cierre firmado por David De Leon (DataDave-Dev) el 2026-12-02**. Archivado el 2026-12-02 |
-| 0-3-2 | `c0-3-2-…` (nombre por definir) | Mecanismo de catálogos configurables ([decisión 0022](../../decisiones/0022-catalogos-configurables.md)): campo de referencia, desactivar, valores de fábrica; la prioridad del ticket pasa a catálogo | Decidido el 2026-11-28; change sin crear |
+| 0-3-2 | `c0-3-2-la-prioridad-se-configura` | Mecanismo de catálogos configurables ([decisión 0022](../../decisiones/0022-catalogos-configurables.md)): campo de referencia, desactivar, valores de fábrica; la prioridad del ticket pasa a catálogo | Decidido el 2026-11-28; detallado el 2026-12-04 (design, specs y tareas), con todo decidido y las propuestas de construcción autorizadas. Servidor, interfaz y pruebas de navegador (Chromium y Firefox) hechos el 2026-12-04; faltan documentos por aprobar, comprobaciones a la vista, revisiones independientes y la firma |
 | 0-4-1 | `c0-4-1-dos-idiomas-y-celular` | Todo en español e inglés; interfaz adaptable a celular | Propuesta con historias |
 | 0-5-1 | `c0-5-1-se-instala-con-doble-clic` | Instalador de Windows; paquetes instalables desde archivo | Propuesta con historias |
 
@@ -103,6 +103,14 @@ Llevados aquí al construir el change `0-3-3`, por lo decidido en su `design.md`
 - **Quien puede comentar en un registro puede agotar sus 100 archivos** subiendo y quitando 100 veces: desde ahí nadie puede adjuntarle nada (decisión 29, punto 5, del `0-3-3`). Queda en la bitácora quién lo hizo. Sin change asignado; sin issue todavía.
 - **El nombre de un archivo con comillas subido desde un navegador queda con `%22`** en lugar de las comillas (decisión 22, punto 8, del `0-3-3`). Sin change asignado; sin issue todavía.
 
+Lo que las revisiones del `0-3-2` dejaron como límite conocido (David De Leon, DataDave-Dev, 2026-12-04; `design.md` del change, decisión 21). Sin change asignado; sin issue todavía.
+
+- **Un valor de fábrica omitido porque el cliente ya usa su nombre se reintenta en cada arranque.** El aviso se repite en el registro del servidor, y el valor aparece, al final del orden, si el cliente renombra el suyo.
+- **Que dos nombres de un catálogo sean el mismo sin distinguir mayúsculas depende de la configuración regional de la base** (`lower()` de PostgreSQL): con `lc_ctype=C`, "CRÍTICA" y "Crítica" podrían convivir.
+- **El nombre de un valor no admite ZWJ, ZWNJ ni selectores de variación**, que el persa, lenguas índicas, los emoji compuestos y emoji como ❤️ o ⚠️ usan: se rechazan con todo lo invisible, para que dos nombres que se ven iguales no convivan.
+- **Un arranque que cambia la estructura, con un servidor anterior todavía atendiendo sobre la misma base, puede interbloquearse con una petición**; PostgreSQL corta a uno de los dos. Sin nada que cambiar, el arranque no toma ninguna tabla.
+- **Un catálogo de miles de valores se entrega entero**, sin paginación ni buscador, hasta la entrega 0.4.
+
 Lo que el cierre del `0-3-3` dejó sin comprobar, llevado aquí a pedido de David De Leon (DataDave-Dev) el 2026-12-02, al firmarlo. Sin change asignado; sin issue todavía.
 
 - **Safari (WebKit) no se probó.** Las pruebas de navegador pasan en Chromium y en Firefox; el WebKit de Playwright no arranca en el equipo donde se construyó, por bibliotecas del sistema que faltan. Falta correrlas en WebKit o ver las pantallas en un Safari real.
@@ -120,6 +128,10 @@ Lo que quien actualiza o instala tiene que saber y no se ve en pantalla. Se junt
 - **La carpeta de adjuntos no entra en ningún respaldo.** Los archivos subidos viven en la carpeta de datos de la instalación, en `attachments`, fuera de la base de datos: respaldar la base no los respalda. Hay que copiarla aparte hasta la entrega 0.7.
 - **Restaurar un respaldo anterior de la base borra adjuntos al arrancar.** El servidor borra de esa carpeta lo que la base no nombra: lo subido después del respaldo se pierde sin vuelta atrás. Antes de arrancar contra una base restaurada hay que copiar la carpeta `attachments` (change `0-3-3`, decisión 27, punto 2).
 - **La carpeta de datos es de un solo servidor a la vez.** El servidor toma el archivo `osme.lock` en ella al arrancar; un segundo servidor sobre la misma carpeta no arranca y lo dice (change `0-3-3`, decisión 29, punto 8).
+- **El campo `priority` del ticket desaparece de la API; en su lugar va `priority_id`.** Quien use la API a mano envía el identificador del valor del catálogo Prioridad; enviar `priority` (`low`, `normal`, `high`) se rechaza como campo desconocido (change `0-3-2`).
+- **La prioridad "Normal" pasa a llamarse "Media".** Los tickets anteriores conservan la suya: baja pasa a Baja, normal a Media y alta a Alta. Hay una cuarta de fábrica, Crítica (change `0-3-2`).
+- **Esta actualización elimina una columna de la base: hay que respaldar antes.** Al arrancar, el servidor migra `itdesk.ticket.priority` a `priority_id` y elimina la columna vieja. El servidor anterior no sirve contra una base ya migrada; la vuelta atrás es restaurar el respaldo (change `0-3-2`).
+- **Los roles de fábrica no traen permisos sobre el catálogo Prioridad.** Solo el administrador lo ve y lo cambia hasta que se concedan en un rol; elegir una prioridad al levantar o editar un ticket no los pide (change `0-3-2`).
 - **Un registro admite 100 archivos en toda su vida, contando los quitados.** Al llegar a ellos no recibe más (change `0-3-3`, decisión 28, punto 8).
 
 ## Estimación

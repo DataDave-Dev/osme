@@ -25,8 +25,8 @@ public sealed class DocumentsApi(
         // The interface does not know any document: this is how it learns which ones to offer.
         app.MapGet("/api/meta", (HttpContext context) =>
             Api.Ok(documents.Values
-                .Where(d => AccessApi.CallerOf(context).Account.Can(PermissionCatalog.ReadOf(d)))
-                .Select(d => new { d.Key, d.Label, d.Package, d.PluralLabel, d.Icon })));
+                .Where(d => Readable(context, d.Key) is not null)
+                .Select(d => new { d.Key, d.Label, d.Package, d.PluralLabel, d.Icon, d.IsCatalog })));
 
         // The description also says what this account may do with the document, so the interface offers only that.
         app.MapGet("/api/meta/{key}", (string key, HttpContext context) =>
@@ -37,6 +37,8 @@ public sealed class DocumentsApi(
             {
                 d.Package, d.Name, d.Label, d.Fields, d.PluralLabel, d.Description, d.Icon, d.Key, d.States, d.Transitions,
                 d.Comments, d.Attachments,
+                // What the interface needs of a catalog; what it arrived with is not shown.
+                Catalog = d.Catalog is { } catalog ? new { catalog.NameMaxLength, catalog.ToneField } : null,
                 CanUpdate = account.Can(PermissionCatalog.UpdateOf(d)),
                 CanReadHistory = account.Can(PermissionCatalog.HistoryOf(d)),
                 // Nothing to comment where the document takes neither comments nor attachments.
@@ -70,7 +72,7 @@ public sealed class DocumentsApi(
             // What is of an internal note is of whoever sees every record: for the rest it is not there, nor counted.
             var entries = await changeLog.ListAsync(
                 new ChangeLogFilter(access.Document.Key, guid, WithInternal: access.OnlyCreatedBy is null), HistoryLimit, cancel);
-            var names = await accounts.NamesAsync(cancel);
+            var names = await changeLogView.NamesAsync(cancel);
             return Api.Ok(entries.Select(entry => new
             {
                 entry.Id, entry.OccurredAt, entry.Action, By = entry.AccountName, entry.IsInternal,
@@ -90,6 +92,58 @@ public sealed class DocumentsApi(
             return Api.Ok(await accounts.ListWithAsync(PermissionCatalog.UpdateOf(access.Document), cancel));
         });
 
+        // The values a reference field accepts, for whoever can create or change the document:
+        // the active ones, in the order of the catalog, with what is needed to choose one and
+        // nothing else. No permission on the catalog is asked (change 0-3-2, decisions 7 and 17).
+        app.MapGet("/api/docs/{key}/fields/{field}/values", async (string key, string field, HttpContext context, CancellationToken cancel) =>
+        {
+            if (Readable(context, key) is not { } access
+                || access.Document.Fields.FirstOrDefault(f => f.Name == field && f.Type == FieldType.Reference) is not { } reference
+                || !documents.TryGetValue(reference.Reference!, out var catalog))
+                return Api.NotFound();
+            var account = AccessApi.CallerOf(context).Account;
+            if (!account.Can(PermissionCatalog.CreateOf(access.Document)) && !account.Can(PermissionCatalog.UpdateOf(access.Document)))
+                return Api.Fail(StatusCodes.Status403Forbidden, "forbidden");
+            return Api.Ok(await store.ActiveValuesAsync(catalog, cancel));
+        });
+
+        // What is done to a value of a catalog besides editing it, with the version that was
+        // read; all of it under the permission to modify the catalog (change 0-3-2, decisions 8 and 16.10).
+        foreach (var (route, action) in new (string, CatalogAction?)[]
+        {
+            ("deactivate", CatalogAction.Deactivate), ("activate", CatalogAction.Activate),
+            ("make-default", CatalogAction.MakeDefault), ("move", null),
+        })
+            app.MapPost($"/api/docs/{{key}}/{{id}}/{route}", async (string key, string id, HttpContext context, CancellationToken cancel) =>
+            {
+                if (Readable(context, key) is not { Document.IsCatalog: true } access || !Guid.TryParse(id, out var guid))
+                    return Api.NotFound();
+                var account = AccessApi.CallerOf(context).Account;
+                if (!account.Can(PermissionCatalog.UpdateOf(access.Document)))
+                    return Api.Fail(StatusCodes.Status403Forbidden, "forbidden");
+
+                if (await AccessApi.ReadObjectAsync(context.Request, cancel) is not { } body) return AccessApi.InvalidBody();
+                using (body)
+                {
+                    if (!body.RootElement.TryGetProperty(DocumentValidator.Version, out var read)
+                        || read.ValueKind != JsonValueKind.Number || !read.TryGetInt32(out var version))
+                        return Api.Invalid([new FieldError(DocumentValidator.Version, DocumentValidator.Required)]);
+
+                    if ((action ?? Direction(body.RootElement)) is not { } what)
+                        return Api.Invalid([new FieldError(DirectionField, DocumentValidator.InvalidOption, Options: [Up, Down])]);
+
+                    var author = new Author(account.Id, await CompanyIdAsync(cancel));
+                    var outcome = await store.ActAsync(access.Document, guid, version, what, author, cancel);
+                    return outcome.Status switch
+                    {
+                        UpdateStatus.Done => Api.Ok(outcome.Record!),
+                        UpdateStatus.Conflict => Api.Fail(StatusCodes.Status409Conflict, "conflict"),
+                        UpdateStatus.Refused => Api.Fail(StatusCodes.Status409Conflict, outcome.Refusal!),
+                        _ => Api.NotFound(),
+                    };
+                }
+            });
+
         app.MapPost("/api/docs/{key}", async (string key, HttpContext context, CancellationToken cancel) =>
         {
             if (Readable(context, key) is not { } access) return Api.NotFound();
@@ -105,7 +159,14 @@ public sealed class DocumentsApi(
                 if (result.Errors.Count > 0) return Api.Invalid(result.Errors);
 
                 var author = new Author(account.Id, await CompanyIdAsync(cancel));
-                return Api.Ok(await store.InsertAsync(access.Document, result.Values, author, cancel), StatusCodes.Status201Created);
+                try
+                {
+                    return Api.Ok(await store.InsertAsync(access.Document, result.Values, author, cancel), StatusCodes.Status201Created);
+                }
+                catch (DocumentRejectedException rejected)
+                {
+                    return Api.Invalid(rejected.Errors);
+                }
             }
         });
 
@@ -147,12 +208,22 @@ public sealed class DocumentsApi(
                     UpdateStatus.Conflict => Api.Fail(StatusCodes.Status409Conflict, "conflict"),
                     // A record in a final state takes no change at all, whatever was sent.
                     UpdateStatus.Refused when isFinal => Api.Fail(StatusCodes.Status409Conflict, "final"),
-                    UpdateStatus.Refused => Api.Invalid(errors),
+                    // What only the database could tell: a name already taken, a reference to no value.
+                    UpdateStatus.Refused => Api.Invalid(outcome.Errors ?? errors),
                     _ => Api.NotFound(),
                 };
             }
         });
     }
+
+    private const string DirectionField = "direction";
+    private const string Up = "up";
+    private const string Down = "down";
+
+    private static CatalogAction? Direction(JsonElement body) =>
+        body.TryGetProperty(DirectionField, out var sent) && sent.ValueKind == JsonValueKind.String
+            ? sent.GetString() switch { Up => CatalogAction.MoveUp, Down => CatalogAction.MoveDown, _ => null }
+            : null;
 
     /// <summary>A document the caller may read, and whether only the records the caller created.</summary>
     public sealed record Access(DocumentDescription Document, Guid? OnlyCreatedBy);
@@ -168,6 +239,8 @@ public sealed class DocumentsApi(
         return account.ScopeOf(PermissionCatalog.ReadOf(document)) switch
         {
             Grant.All => new Access(document, null),
+            // The values of a catalog are of nobody: a grant of one's own, which no role can be saved with, grants nothing.
+            Grant.Own when document.IsCatalog => null,
             Grant.Own => new Access(document, account.Id),
             _ => null,
         };

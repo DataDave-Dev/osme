@@ -72,22 +72,26 @@ public class ApiTests
             (data.GetProperty("package").GetString(), data.GetProperty("name").GetString(), data.GetProperty("key").GetString()));
         Assert.False(string.IsNullOrEmpty(data.GetProperty("label").GetString()));
         var fields = data.GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("name").GetString()!);
-        Assert.Equal(["title", "description", "priority", "solution", "assignee_id", "status", "created_at"], fields.Keys);
+        Assert.Equal(["title", "description", "priority_id", "solution", "assignee_id", "status", "created_at"], fields.Keys);
         Assert.Equal(("text", true, false), Shape(fields["title"]));
         Assert.Equal(("long_text", false, false), Shape(fields["description"]));
-        Assert.Equal(("option", true, false), Shape(fields["priority"]));
+        // The priority points at a catalog; an option field is the tone of that catalog.
+        Assert.Equal(("reference", true, false), Shape(fields["priority_id"]));
+        Assert.Equal("itdesk.priority", fields["priority_id"].GetProperty("reference").GetString());
+        var tone = (await Send(client, HttpMethod.Get, "/api/meta/itdesk.priority")).Body.GetProperty("data")
+            .GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("name").GetString() == "tone");
+        Assert.Equal(("option", true, false), Shape(tone));
         Assert.Equal(("datetime", false, true), Shape(fields["created_at"]));
-        Assert.Equal(["low", "normal", "high"], fields["priority"].GetProperty("options").EnumerateArray().Select(o => o.GetProperty("value").GetString()));
-        Assert.All(fields["priority"].GetProperty("options").EnumerateArray(), o => Assert.False(string.IsNullOrEmpty(o.GetProperty("label").GetString())));
+        Assert.Equal(["neutral", "info", "success", "warning", "danger"], tone.GetProperty("options").EnumerateArray().Select(o => o.GetProperty("value").GetString()));
+        Assert.All(tone.GetProperty("options").EnumerateArray(), o => Assert.False(string.IsNullOrEmpty(o.GetProperty("label").GetString())));
         Assert.All(fields.Values, f => Assert.False(string.IsNullOrEmpty(f.GetProperty("label").GetString())));
 
-        // What lets a person recognise the document at a glance: its plural, what it is for, its icon and the tone of each option.
+        // What lets a person recognise the document at a glance: its plural, what it is for and its icon.
         Assert.Equal(("Tickets", "ticket"), (data.GetProperty("pluralLabel").GetString(), data.GetProperty("icon").GetString()));
         Assert.False(string.IsNullOrEmpty(data.GetProperty("description").GetString()));
-        Assert.Equal(["info", "neutral", "danger"], fields["priority"].GetProperty("options").EnumerateArray().Select(o => o.GetProperty("tone").GetString()));
 
         var listed = await Send(client, HttpMethod.Get, "/api/meta");
-        var first = listed.Body.GetProperty("data")[0];
+        var first = listed.Body.GetProperty("data").EnumerateArray().Single(d => d.GetProperty("key").GetString() == "itdesk.ticket");
         Assert.Equal(("itdesk.ticket", "Tickets", "ticket"),
             (first.GetProperty("key").GetString(), first.GetProperty("pluralLabel").GetString(), first.GetProperty("icon").GetString()));
 
@@ -117,7 +121,7 @@ public class ApiTests
         await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
         var client = await app.AdministratorAsync();
 
-        var (status, body) = await Send(client, HttpMethod.Post, Tickets, new { title = "Printer is down", priority = "high" });
+        var (status, body) = await Send(client, HttpMethod.Post, Tickets, new { title = "Printer is down" });
 
         Assert.Equal(HttpStatusCode.Created, status);
         Assert.True(body.GetProperty("ok").GetBoolean());
@@ -150,7 +154,8 @@ public class ApiTests
     public static TheoryData<string, string, string> Rejections() => new()
     {
         { """{"description":"no title"}""", "title", "required" },
-        { """{"title":"x","priority":"urgent"}""", "priority", "invalid_option" },
+        { """{"title":"x","priority_id":"urgent"}""", "priority_id", "not_found_reference" },
+        { """{"title":"x","priority":"high"}""", "priority", "unknown_field" },
         { """{"title":"x","colour":"red"}""", "colour", "unknown_field" },
         { $$"""{"title":"{{new string('x', 201)}}"}""", "title", "too_long" },
     };

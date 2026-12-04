@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+using System.Collections.Concurrent;
 using System.Text;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
 using Osme.Core.Access;
@@ -19,7 +21,19 @@ public enum UpdateStatus
     Refused,
 }
 
-public sealed record UpdateOutcome(UpdateStatus Status, Dictionary<string, object?>? Record = null);
+/// <param name="Errors">When the store itself refused: what it found wrong, field by field.</param>
+/// <param name="Refusal">When the store refused the whole action: the code of why.</param>
+public sealed record UpdateOutcome(
+    UpdateStatus Status, Dictionary<string, object?>? Record = null, IReadOnlyList<FieldError>? Errors = null, string? Refusal = null);
+
+/// <summary>What was sent cannot be stored, for something only the database knows: a name already taken, a value that is not there.</summary>
+public sealed class DocumentRejectedException(IReadOnlyList<FieldError> errors) : Exception("The record was rejected.")
+{
+    public IReadOnlyList<FieldError> Errors { get; } = errors;
+}
+
+/// <summary>The value of a catalog a field points at, as whoever sees the record sees it: its name and its tone.</summary>
+public sealed record ValueReference(Guid Id, string? Name, string? Tone);
 
 /// <summary>
 /// Given the record as it is, with the row locked, what a change leaves different; null to refuse
@@ -33,12 +47,13 @@ public delegate ValueTask<IReadOnlyDictionary<string, string?>?> DecideChanges(
 /// The only place that writes SQL for documents. Names come from validated declarations and are
 /// quoted; every value travels as a parameter.
 /// </summary>
-public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clock = null)
+public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clock = null)
 {
     // Every instant after the one before: "newest first" never depends on two of them falling together.
     private readonly OrderedClock _clock = OrderedClock.Over(clock);
 
     // ponytail: fixed cap, newest first. Filters, sorting and paging arrive when a screen asks for them.
+    // A catalog is given whole: its order is the point of it (change 0-3-2, decision 21); search and paging are of entrega 0.4.
     private const int ListLimit = 100;
 
     // Every document table points at the core, which is always installed (base-de-datos.md, section 6).
@@ -47,24 +62,102 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         ("company_id", "core.company"), ("created_by", "core.user_account"), ("updated_by", "core.user_account"),
     ];
 
+    // The same one the factory roles are created under: two servers starting at once take turns.
+    private const long StructureLock = Roles.SeedLock;
+
+    // What this store has been told about: a record that points at a catalog shows the tone its catalog declares.
+    private readonly ConcurrentDictionary<string, DocumentDescription> _known = new();
+
+    public Task EnsureStructureAsync(DocumentDescription document, CancellationToken cancel = default) =>
+        EnsureStructureAsync([document], null, cancel);
+
     /// <summary>
-    /// Creates the schema, the table, any missing column and the missing foreign keys to the core,
-    /// each with its index. Never drops or alters what exists; rows with those columns empty stay as they are.
+    /// Creates the schema, the table, any missing column and the missing foreign keys of each
+    /// document, each with its index; the catalogs first, with the values they arrive with, so
+    /// what points at them finds them. Never drops or alters what exists, except the one field a
+    /// reference says it replaces. All of it or nothing, and one server at a time.
     /// </summary>
-    public async Task EnsureStructureAsync(DocumentDescription document, CancellationToken cancel = default)
+    public async Task EnsureStructureAsync(
+        IReadOnlyList<DocumentDescription> documents, ILogger? logger = null, CancellationToken cancel = default)
     {
-        var table = Table(document);
+        foreach (var document in documents) _known[document.Key] = document;
+
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
         await using var transaction = await connection.BeginTransactionAsync(cancel);
-
-        await using (var exists = new NpgsqlCommand("SELECT to_regclass($1) IS NOT NULL", connection, transaction))
+        await using (var turn = new NpgsqlCommand("SELECT pg_advisory_xact_lock($1)", connection, transaction))
         {
-            exists.Parameters.AddWithValue(table);
-            var existed = (bool)(await exists.ExecuteScalarAsync(cancel))!;
+            turn.Parameters.AddWithValue(StructureLock);
+            await turn.ExecuteNonQueryAsync(cancel);
+        }
+
+        // What each step says it did is said once it is done for good.
+        var done = new AfterCommit();
+        try
+        {
+            foreach (var document in documents.OrderBy(d => !d.IsCatalog))
+            {
+                await EnsureTableAsync(connection, transaction, document, cancel);
+                if (document.IsCatalog) await SeedAsync(connection, transaction, document, done, cancel);
+                foreach (var field in References(document))
+                    await EnsureReferenceAsync(connection, transaction, document, field, done, cancel);
+            }
+            await transaction.CommitAsync(cancel);
+            done.SayTo(logger);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            // Nothing was changed; whoever starts the server reads why in its log.
+            logger?.LogError(failure, "The structure of the documents was left as it was: {Reason}", failure.Message);
+            throw;
+        }
+    }
+
+    /// <summary>What a start did, kept until its transaction is committed: an undone step leaves no line saying it happened.</summary>
+    private sealed class AfterCommit : ILogger
+    {
+        private readonly List<Action<ILogger>> _said = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            _said.Add(logger => logger.Log(logLevel, eventId, state, exception, formatter));
+
+        public void SayTo(ILogger? logger)
+        {
+            if (logger is null) return;
+            foreach (var say in _said) say(logger);
+        }
+    }
+
+    /// <summary>
+    /// Only what is missing is asked of the database: a start with nothing to change takes no table,
+    /// so it never waits for a request that is writing records, nor makes one wait.
+    /// </summary>
+    private const string IndexMark = "index ";
+
+    private static async Task EnsureTableAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription document, CancellationToken cancel)
+    {
+        var table = Table(document);
+        var has = new HashSet<string>();
+        await using (var look = new NpgsqlCommand(
+            "SELECT column_name::text FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 "
+            // A column and an index may be named alike: the indexes go apart, behind a mark no name can have.
+            + $"UNION ALL SELECT '{IndexMark}' || indexname FROM pg_indexes WHERE schemaname = $1 AND tablename = $2", connection, transaction))
+        {
+            look.Parameters.AddWithValue(document.Package);
+            look.Parameters.AddWithValue(document.Name);
+            await using var reader = await look.ExecuteReaderAsync(cancel);
+            while (await reader.ReadAsync(cancel)) has.Add(reader.GetString(0));
+        }
+        {
+            // A table without columns is no table of the engine: "id" tells whether it was there.
+            var existed = has.Contains("id");
 
             var sql = new StringBuilder();
-            sql.Append($"CREATE SCHEMA IF NOT EXISTS {Quote(document.Package)};");
-            sql.Append($"""
+            if (!existed) sql.Append($"CREATE SCHEMA IF NOT EXISTS {Quote(document.Package)};");
+            if (!existed) sql.Append($"""
                 CREATE TABLE IF NOT EXISTS {table} (
                     id          uuid        NOT NULL,
                     company_id  uuid,
@@ -77,16 +170,22 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
                     CONSTRAINT {Quote("pk_" + document.Name)} PRIMARY KEY (id)
                 );
                 """);
-            foreach (var field in Declared(document))
+            foreach (var field in Declared(document).Where(f => !has.Contains(f.Name)))
                 sql.Append($"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {ColumnDefinition(document, field, existed)};");
+            if (document.IsCatalog)
+                foreach (var (_, piece) in CatalogStructure(document).Where(p => !has.Contains(p.Name))) sql.Append(piece);
 
-            await using var ddl = new NpgsqlCommand(sql.ToString(), connection, transaction);
-            await ddl.ExecuteNonQueryAsync(cancel);
+            if (sql.Length > 0)
+            {
+                await using var ddl = new NpgsqlCommand(sql.ToString(), connection, transaction);
+                await ddl.ExecuteNonQueryAsync(cancel);
+            }
         }
 
-        // The fields that point at an account, like the fixed columns that do.
-        var references = CoreReferences.Concat(
-            document.Fields.Where(f => f.Type == FieldType.Account).Select(f => (f.Name, "core.user_account")));
+        // The fields that point at an account or at a value of a catalog, like the fixed columns that point at the core.
+        var references = CoreReferences
+            .Concat(document.Fields.Where(f => f.Type == FieldType.Account).Select(f => (f.Name, "core.user_account")))
+            .Concat(References(document).Select(f => (f.Name, TableOf(f.Reference!))));
         foreach (var (column, target) in references)
         {
             // There is no ADD CONSTRAINT IF NOT EXISTS: look first.
@@ -105,11 +204,14 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
                 """, connection, transaction);
             await add.ExecuteNonQueryAsync(cancel);
         }
-
-        await transaction.CommitAsync(cancel);
     }
 
-    /// <summary>The author and the company are filled here, from the session; the caller cannot set them.</summary>
+    /// <summary>
+    /// The author and the company are filled here, from the session; the caller cannot set them.
+    /// A value of a catalog is born active, last and not the default. What only the database
+    /// can tell is wrong (a name already taken, a reference to no value) comes as a
+    /// <see cref="DocumentRejectedException"/>, and nothing is stored.
+    /// </summary>
     public async Task<Dictionary<string, object?>> InsertAsync(
         DocumentDescription document, IReadOnlyDictionary<string, string?> values, Author? author = null,
         CancellationToken cancel = default)
@@ -118,14 +220,22 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         var now = _clock.GetUtcNow();
         var id = Guid.CreateVersion7(now);
 
-        var columns = string.Join(", ", fields.Select(f => Quote(f.Name)));
-        var parameters = string.Join(", ", fields.Select((_, i) => $"${i + 5}"));
-        var sql = $"INSERT INTO {Table(document)} (id, created_at, updated_at, created_by, updated_by, company_id"
-            + $"{(fields.Count > 0 ? ", " + columns : "")}) "
-            + $"VALUES ($1, $2, $2, $3, $3, $4{(fields.Count > 0 ? ", " + parameters : "")})";
-
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
         await using var transaction = await connection.BeginTransactionAsync(cancel);
+        if (document.IsCatalog) await TakeCatalogAsync(connection, transaction, document, cancel);
+
+        // What a reference ends up pointing at: what was sent, or the default of its catalog.
+        var stored = new Dictionary<string, string?>(values);
+        var errors = new List<FieldError>();
+        foreach (var field in References(document).OrderBy(f => values.GetValueOrDefault(f.Name) is not null))
+            stored[field.Name] = await PointedAsync(connection, transaction, field, values.GetValueOrDefault(field.Name), errors, cancel);
+        if (errors.Count > 0) throw new DocumentRejectedException(errors);
+
+        var columns = string.Concat(fields.Select(f => ", " + Quote(f.Name)));
+        var parameters = string.Concat(fields.Select((_, i) => $", ${i + 5}"));
+        var sql = $"INSERT INTO {Table(document)} (id, created_at, updated_at, created_by, updated_by, company_id{columns}"
+            + $"{(document.IsCatalog ? $", {DocumentModelBuilder.Position}" : "")}) "
+            + $"VALUES ($1, $2, $2, $3, $3, $4{parameters}{(document.IsCatalog ? $", ({NextPosition(document)})" : "")})";
         await using (var command = new NpgsqlCommand(sql, connection, transaction))
         {
             command.Parameters.AddWithValue(id);
@@ -133,14 +243,21 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = (object?)author?.UserAccountId ?? DBNull.Value });
             command.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = (object?)author?.CompanyId ?? DBNull.Value });
             foreach (var field in fields)
-                command.Parameters.Add(Parameter(field, values.GetValueOrDefault(field.Name)));
-            await command.ExecuteNonQueryAsync(cancel);
+                command.Parameters.Add(Parameter(field, stored.GetValueOrDefault(field.Name)));
+            try
+            {
+                await command.ExecuteNonQueryAsync(cancel);
+            }
+            catch (PostgresException taken) when (IsNameTaken(document, taken))
+            {
+                throw new DocumentRejectedException([new FieldError(DocumentModelBuilder.Name, DocumentValidator.NameTaken)]);
+            }
         }
 
         // What the record was born with; what stayed empty is not a change.
         List<FieldChange> born = [.. fields
-            .Where(f => values.GetValueOrDefault(f.Name) is not null)
-            .Select(f => new FieldChange(f.Name, null, values[f.Name]))];
+            .Where(f => stored.GetValueOrDefault(f.Name) is not null)
+            .Select(f => new FieldChange(f.Name, null, stored[f.Name]))];
         await ChangeLog.AppendAsync(connection, transaction, document, id, ChangeLog.Create, born, author, now, cancel);
 
         var record = await ReadOneAsync(connection, transaction, document, id, cancel);
@@ -162,6 +279,8 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         var fields = Declared(document).ToList();
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
         await using var transaction = await connection.BeginTransactionAsync(cancel);
+        // Before its row, like every action on a catalog: taken the other way round, the two would wait for each other.
+        if (document.IsCatalog) await TakeCatalogAsync(connection, transaction, document, cancel);
 
         var current = new Dictionary<string, string?>();
         await using (var find = new NpgsqlCommand(
@@ -179,12 +298,24 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
 
         var permission = PermissionCatalog.UpdateOf(document);
         ValueTask<bool> Accepts(Guid account) => new(Accounts.HoldsAsync(connection, transaction, account, permission, cancel));
-        if (await decide(current, Accepts, cancel) is not { } decided) return new UpdateOutcome(UpdateStatus.Refused);
+        if (await decide(current, Accepts, cancel) is not { } sent) return new UpdateOutcome(UpdateStatus.Refused);
+
+        // A reference that changes ends up at an active value, or at the default of its catalog
+        // when it is required and comes empty. What the record already pointed at is not looked at again.
+        var decided = new Dictionary<string, string?>(sent);
+        var errors = new List<FieldError>();
+        foreach (var field in References(document).OrderBy(f => sent.GetValueOrDefault(f.Name) is not null))
+            if (decided.TryGetValue(field.Name, out var pointed) && pointed != current[field.Name])
+                decided[field.Name] = await PointedAsync(connection, transaction, field, pointed, errors, cancel);
+        if (errors.Count > 0) return new UpdateOutcome(UpdateStatus.Refused, Errors: errors);
 
         var changed = fields.Where(f => decided.TryGetValue(f.Name, out var value) && value != current[f.Name]).ToList();
         if (changed.Count > 0)
         {
             var assignments = string.Concat(changed.Select((f, i) => $", {Quote(f.Name)} = ${i + 4}"));
+            // A factory value whose name the customer changes is from then on a text of the customer (decision 0022, point 10).
+            if (document.IsCatalog && changed.Any(f => f.Name == DocumentModelBuilder.Name))
+                assignments += $", {DocumentModelBuilder.IsRenamed} = {DocumentModelBuilder.Origin} IS NOT NULL";
             await using var update = new NpgsqlCommand(
                 $"UPDATE {Table(document)} SET updated_at = $2, updated_by = $3, version = version + 1{assignments} WHERE id = $1",
                 connection, transaction);
@@ -194,7 +325,15 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
             update.Parameters.Add(new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = (object?)author?.UserAccountId ?? DBNull.Value });
             foreach (var field in changed)
                 update.Parameters.Add(Parameter(field, decided[field.Name]));
-            await update.ExecuteNonQueryAsync(cancel);
+            try
+            {
+                await update.ExecuteNonQueryAsync(cancel);
+            }
+            catch (PostgresException taken) when (IsNameTaken(document, taken))
+            {
+                return new UpdateOutcome(
+                    UpdateStatus.Refused, Errors: [new FieldError(DocumentModelBuilder.Name, DocumentValidator.NameTaken)]);
+            }
 
             List<FieldChange> changes = [.. changed.Select(f => new FieldChange(f.Name, current[f.Name], decided[f.Name]))];
             await ChangeLog.AppendAsync(connection, transaction, document, id, ChangeLog.Update, changes, author, now, cancel);
@@ -205,7 +344,7 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         return new UpdateOutcome(UpdateStatus.Done, record);
     }
 
-    private static async Task<Dictionary<string, object?>> ReadOneAsync(
+    private async Task<Dictionary<string, object?>> ReadOneAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription document, Guid id, CancellationToken cancel)
     {
         await using var read = new NpgsqlCommand($"{Select(document)} WHERE id = $1", connection, transaction);
@@ -213,8 +352,8 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         return (await ReadAsync(read, document, cancel)).Single();
     }
 
-    /// <summary>Every value of a declared field is kept as text, except the account a field points at.</summary>
-    private static NpgsqlParameter Parameter(FieldDescription field, string? value) => field.Type == FieldType.Account
+    /// <summary>Every value of a declared field is kept as text, except the account or the value of a catalog a field points at.</summary>
+    private static NpgsqlParameter Parameter(FieldDescription field, string? value) => field.Type is FieldType.Account or FieldType.Reference
         ? new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Uuid, Value = value is null ? DBNull.Value : Guid.Parse(value) }
         : new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)value ?? DBNull.Value };
 
@@ -254,12 +393,16 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
         return (await ReadAsync(command, document, cancel)).SingleOrDefault();
     }
 
-    /// <summary>Newest first. With <paramref name="onlyCreatedBy"/>, only the records that account created.</summary>
+    /// <summary>
+    /// Newest first; the values of a catalog, in the order of the catalog. With
+    /// <paramref name="onlyCreatedBy"/>, only the records that account created.
+    /// </summary>
     public async Task<List<Dictionary<string, object?>>> ListAsync(
         DocumentDescription document, Guid? onlyCreatedBy = null, CancellationToken cancel = default)
     {
         await using var command = dataSource.CreateCommand(
-            $"{Select(document)}{(onlyCreatedBy is null ? "" : " WHERE created_by = $1")} ORDER BY created_at DESC, id DESC LIMIT {ListLimit}");
+            $"{Select(document)}{(onlyCreatedBy is null ? "" : " WHERE created_by = $1")} "
+            + $"ORDER BY {(document.IsCatalog ? $"{DocumentModelBuilder.Position}, id" : $"created_at DESC, id DESC LIMIT {ListLimit}")}");
         if (onlyCreatedBy is { } owner) command.Parameters.AddWithValue(owner);
         return await ReadAsync(command, document, cancel);
     }
@@ -270,22 +413,40 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
     private static IEnumerable<FieldDescription> AccountFields(DocumentDescription document) =>
         document.Fields.Where(f => f.Type == FieldType.Account);
 
+    private static IEnumerable<FieldDescription> References(DocumentDescription document) =>
+        document.Fields.Where(f => f.Type == FieldType.Reference);
+
     private static string AccountNameColumn(int index) => $"account_name_{index}";
+    private static string ValueNameColumn(int index) => $"value_name_{index}";
+    private static string ValueToneColumn(int index) => $"value_tone_{index}";
 
     /// <summary>
-    /// The record, and next to each account a field points at, its name: whoever sees the record
-    /// sees who it is, without the list of accounts.
+    /// The record, and next to each account or value of a catalog a field points at, its name
+    /// (and of a value, its tone): whoever sees the record sees what it is, without the list of
+    /// accounts nor the catalog. Of a value of a catalog, also where it stands in it.
     /// </summary>
-    private static string Select(DocumentDescription document) =>
+    private string Select(DocumentDescription document) =>
         $"SELECT id, version, {string.Join(", ", document.Fields.Select(f => Quote(f.Name)))}"
+        + (document.IsCatalog ? $", {DocumentModelBuilder.IsActive}, {DocumentModelBuilder.Position}, {DocumentModelBuilder.IsDefault}" : "")
         + string.Concat(AccountFields(document).Select((f, i) =>
             $", (SELECT {Accounts.NameSql} FROM core.user_account WHERE core.user_account.id = t.{Quote(f.Name)}) AS {AccountNameColumn(i)}"))
+        + string.Concat(References(document).Select((f, i) =>
+            $", (SELECT v.{DocumentModelBuilder.Name} FROM {TableOf(f.Reference!)} v WHERE v.id = t.{Quote(f.Name)}) AS {ValueNameColumn(i)}"
+            + (ToneOf(f) is { } tone
+                ? $", (SELECT v.{Quote(tone)} FROM {TableOf(f.Reference!)} v WHERE v.id = t.{Quote(f.Name)}) AS {ValueToneColumn(i)}"
+                : "")))
         + $" FROM {Table(document)} t";
+
+    /// <summary>The field of the catalog a reference points at that says the tone of each value. The store must have been given that catalog.</summary>
+    private string? ToneOf(FieldDescription reference) =>
+        (_known.GetValueOrDefault(reference.Reference!)
+            ?? throw new InvalidOperationException($"The catalog '{reference.Reference}' was never given to this store (EnsureStructureAsync).")).Catalog?.ToneField;
 
     private static async Task<List<Dictionary<string, object?>>> ReadAsync(
         NpgsqlCommand command, DocumentDescription document, CancellationToken cancel)
     {
         var accounts = AccountFields(document).Select(f => f.Name).ToList();
+        var references = References(document).Select(f => f.Name).ToList();
         var rows = new List<Dictionary<string, object?>>();
         await using var reader = await command.ExecuteReaderAsync(cancel);
         while (await reader.ReadAsync(cancel))
@@ -299,6 +460,12 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
                 row.Remove(AccountNameColumn(i), out var name);
                 if (row[accounts[i]] is Guid id) row[accounts[i]] = new AccountReference(id, (string?)name);
             }
+            for (var i = 0; i < references.Count; i++)
+            {
+                row.Remove(ValueNameColumn(i), out var name);
+                row.Remove(ValueToneColumn(i), out var tone);
+                if (row[references[i]] is Guid id) row[references[i]] = new ValueReference(id, (string?)name, (string?)tone);
+            }
             rows.Add(row);
         }
         return rows;
@@ -306,7 +473,8 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
 
     private static string ColumnDefinition(DocumentDescription document, FieldDescription field, bool tableExisted)
     {
-        if (field.Type == FieldType.Account) return $"{Quote(field.Name)} uuid";
+        // A reference is made required once every record has one (EnsureReferenceAsync).
+        if (field.Type is FieldType.Account or FieldType.Reference) return $"{Quote(field.Name)} uuid";
 
         var sql = new StringBuilder($"{Quote(field.Name)} text");
 
@@ -325,6 +493,9 @@ public sealed class DocumentStore(NpgsqlDataSource dataSource, TimeProvider? clo
     }
 
     private static string Table(DocumentDescription document) => $"{Quote(document.Package)}.{Quote(document.Name)}";
+
+    /// <summary>The table of the document a key names (<c>package.document</c>).</summary>
+    private static string TableOf(string key) => string.Join('.', key.Split('.').Select(Quote));
 
     private static string Quote(string identifier)
     {

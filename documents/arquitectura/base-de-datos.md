@@ -66,6 +66,17 @@ Columnas que el motor agrega solo si el documento las declara **[D]**:
 | `status` | Documentos con estados |
 | `doc_number` | Documentos con folio |
 
+Columnas que el motor pone a todo documento declarado catálogo (change 0-3-2, [decisión 0022](../decisiones/0022-catalogos-configurables.md)). Ningún campo declarado puede llevar estos nombres, salvo `name`, que es el campo "Nombre" del catálogo:
+
+| Columna | Tipo | Para qué |
+|---|---|---|
+| `name` | `text NOT NULL` | Nombre del valor, en forma NFC y sin nada invisible (control, formato, selectores de variación, rellenos). No se repite en el catálogo sin distinguir mayúsculas: índice único `uq_<tabla>__name` sobre `lower(name)` |
+| `is_active` | `boolean NOT NULL DEFAULT true` | Falso en un valor desactivado: sigue en los registros que lo usan y deja de ofrecerse |
+| `position` | `integer NOT NULL` | Lugar del valor en el orden manual del catálogo |
+| `is_default` | `boolean NOT NULL DEFAULT false` | El predeterminado. A lo más uno: índice único parcial `uq_<tabla>__is_default` |
+| `origin` | `text`, opcional | En un valor de fábrica, `<paquete>.<documento>.<clave>`. Vacío en los que agregó el cliente |
+| `is_renamed` | `boolean NOT NULL DEFAULT false` | Si el cliente cambió el nombre de un valor de fábrica |
+
 El detalle de cada cambio (qué campo, valor anterior y nuevo) no va en estas columnas: va en la bitácora de cambios del núcleo (sección "La bitácora de cambios").
 
 Desde el change 0-3-1 ([decisión 0039](../decisiones/0039-edicion-bitacora-y-estados.md)):
@@ -108,6 +119,8 @@ Cada documento declara su regla. **[D]**
 | Cancelar | El estado pasa a cancelado; el registro nunca se borra | Documentos con valor legal o contable: facturas, pólizas |
 | Borrar | Se elimina el renglón | Borradores y datos sin consecuencia |
 
+Desde el change 0-3-2, "desactivar" está construida para los catálogos: un valor desactivado se reactiva, el predeterminado no se desactiva, y la API de un catálogo no ofrece borrar. "Cancelar" y "borrar" siguen sin construir.
+
 En los tres casos la bitácora guarda quién y cuándo. Si un documento no declara regla, vale la más segura: desactivar. **[D]**
 
 ## 8. Folios
@@ -148,43 +161,76 @@ Cada documento declara su alcance (ver [decisión 0008](../decisiones/0008-multi
 - Cada paquete trae sus migraciones, numeradas, y solo tocan su propio esquema.
 - El núcleo registra cuáles se aplicaron a cada paquete.
 - Mientras no existan migraciones versionadas (ver change 0-1-1), el motor solo crea lo que falta y nunca borra ni renombra.
+- **Única excepción** (change 0-3-2): un campo de referencia puede declarar que reemplaza a una columna de opción anterior. Al arrancar, y en una sola transacción, el motor crea la columna nueva, la llena desde el texto de la vieja según lo que cada valor de fábrica dice reemplazar, la hace obligatoria si el campo lo es y elimina la columna vieja con su restricción. Un registro cuyo texto no corresponde a ningún valor de fábrica queda con el predeterminado del catálogo. Si aun así un registro queda sin valor, no se cambia nada y el servidor no arranca. Una columna fija, reservada o de catálogo no puede ser la reemplazada. No hay vuelta atrás sin un respaldo.
 - Desinstalar un paquete elimina su esquema completo, previa confirmación y respaldo.
 
 ## 12. Ejemplo
 
-Lo que el motor crea para el ticket, con las llaves foráneas hacia el núcleo que agregó el change 0-2-1 y la solución, la cuenta asignada y el estado del change 0-3-1:
+Lo que el motor crea para el ticket y para su catálogo de prioridades en una base nueva (change 0-3-2), con las llaves foráneas hacia el núcleo del change 0-2-1 y la solución, la cuenta asignada y el estado del change 0-3-1. Las columnas van en el orden en que el motor las crea:
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS itdesk;
 
-CREATE TABLE itdesk.ticket (
+CREATE TABLE itdesk.priority (
     id          uuid        NOT NULL,
     company_id  uuid,
-    title       text        NOT NULL,
-    description text,
-    priority    text        NOT NULL DEFAULT 'normal',
-    solution    text,
-    assignee_id uuid,
-    status      text        NOT NULL DEFAULT 'open',
     created_at  timestamptz NOT NULL,
     created_by  uuid,
     updated_at  timestamptz NOT NULL,
     updated_by  uuid,
     version     integer     NOT NULL DEFAULT 1,
     custom      jsonb       NOT NULL DEFAULT '{}',
+    name        text        NOT NULL,
+    tone        text        NOT NULL DEFAULT 'neutral',
+    is_active   boolean     NOT NULL DEFAULT true,
+    position    integer     NOT NULL,
+    is_default  boolean     NOT NULL DEFAULT false,
+    origin      text,
+    is_renamed  boolean     NOT NULL DEFAULT false,
+    CONSTRAINT pk_priority PRIMARY KEY (id),
+    CONSTRAINT ck_priority__tone CHECK (tone IN ('neutral', 'info', 'success', 'warning', 'danger')),
+    CONSTRAINT fk_priority__company_id FOREIGN KEY (company_id) REFERENCES core.company (id),
+    CONSTRAINT fk_priority__created_by FOREIGN KEY (created_by) REFERENCES core.user_account (id),
+    CONSTRAINT fk_priority__updated_by FOREIGN KEY (updated_by) REFERENCES core.user_account (id)
+);
+
+CREATE INDEX ix_priority__company_id ON itdesk.priority (company_id);
+CREATE INDEX ix_priority__created_by ON itdesk.priority (created_by);
+CREATE INDEX ix_priority__updated_by ON itdesk.priority (updated_by);
+CREATE UNIQUE INDEX uq_priority__name ON itdesk.priority (lower(name));
+CREATE UNIQUE INDEX uq_priority__is_default ON itdesk.priority (is_default) WHERE is_default;
+
+CREATE TABLE itdesk.ticket (
+    id          uuid        NOT NULL,
+    company_id  uuid,
+    created_at  timestamptz NOT NULL,
+    created_by  uuid,
+    updated_at  timestamptz NOT NULL,
+    updated_by  uuid,
+    version     integer     NOT NULL DEFAULT 1,
+    custom      jsonb       NOT NULL DEFAULT '{}',
+    title       text        NOT NULL,
+    description text,
+    priority_id uuid        NOT NULL,
+    solution    text,
+    assignee_id uuid,
+    status      text        NOT NULL DEFAULT 'open',
     CONSTRAINT pk_ticket PRIMARY KEY (id),
-    CONSTRAINT ck_ticket__priority CHECK (priority IN ('low', 'normal', 'high')),
     CONSTRAINT fk_ticket__company_id FOREIGN KEY (company_id) REFERENCES core.company (id),
     CONSTRAINT fk_ticket__created_by FOREIGN KEY (created_by) REFERENCES core.user_account (id),
     CONSTRAINT fk_ticket__updated_by FOREIGN KEY (updated_by) REFERENCES core.user_account (id),
-    CONSTRAINT fk_ticket__assignee_id FOREIGN KEY (assignee_id) REFERENCES core.user_account (id)
+    CONSTRAINT fk_ticket__assignee_id FOREIGN KEY (assignee_id) REFERENCES core.user_account (id),
+    CONSTRAINT fk_ticket__priority_id FOREIGN KEY (priority_id) REFERENCES itdesk.priority (id)
 );
 
 CREATE INDEX ix_ticket__company_id ON itdesk.ticket (company_id);
 CREATE INDEX ix_ticket__created_by ON itdesk.ticket (created_by);
 CREATE INDEX ix_ticket__updated_by ON itdesk.ticket (updated_by);
 CREATE INDEX ix_ticket__assignee_id ON itdesk.ticket (assignee_id);
+CREATE INDEX ix_ticket__priority_id ON itdesk.ticket (priority_id);
 ```
+
+En una base anterior al change 0-3-2, el ticket tenía `priority text NOT NULL DEFAULT 'normal'` con `ck_ticket__priority`: al arrancar, el motor agrega `priority_id`, la llena desde ese texto, la hace obligatoria y elimina la columna vieja con su restricción (sección 11).
 
 Desde el change 0-2-1, `company_id`, `created_by` y `updated_by` llevan llave foránea hacia `core.company` y `core.user_account`, cada una con su índice, y el motor los llena en cada alta con la empresa y la cuenta de la sesión. Una tabla creada antes las gana al arrancar. Las tres columnas siguen sin ser obligatorias: los registros que dejó el change 0-1-1 no tienen autor ni empresa y se conservan así.
 

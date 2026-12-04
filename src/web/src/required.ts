@@ -29,7 +29,7 @@ export function onlyMissing(errors: FieldError[]): boolean {
 
 // The types a form draws a control for, said once: the controls themselves are typed by this list.
 // A date and time has none, nor does a type this interface does not know.
-export const DRAWN = ['text', 'long_text', 'option'] as const
+export const DRAWN = ['text', 'long_text', 'option', 'reference'] as const
 export type DrawnType = (typeof DRAWN)[number]
 
 /** True when a form draws a control for the field: only those can be filled, marked or asked for. */

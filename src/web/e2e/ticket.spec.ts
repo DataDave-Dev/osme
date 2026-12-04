@@ -44,7 +44,8 @@ test('a ticket raised in the browser opens its detail, and shows up on top of th
 
   const firstRow = page.getByRole('row').nth(1)
   await expect(firstRow).toContainText(title)
-  await expect(firstRow).toContainText('Normal')
+  // It is born with the default priority of the catalog (change 0-3-2).
+  await expect(firstRow).toContainText('Media')
   await expect(firstRow.locator('time')).toBeVisible()
 
   await firstRow.getByRole('link', { name: title }).click()
@@ -153,3 +154,56 @@ test('a ticket is taken, started, resolved with its solution and closed, and a s
   expect(workbook.headers()['content-type']).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   expect((await workbook.body()).subarray(0, 2).toString()).toBe('PK')
 })
+
+// The last one of the file: it leaves the catalog changed. The administrator is who raises the
+// ticket: no other account signs in here (the server lets ten sign-ins a minute through).
+test('a priority is added, moved up, made the default, another is deactivated, and a new ticket is born with the new one', async ({ page }) => {
+  const names = () => page.getByRole('row').locator('td:first-child a')
+  const marks = page.locator('.catalog-marks')
+
+  // The catalog is reached from the navigation of its module, with its four factory values in order.
+  await page.getByRole('navigation', { name: 'Secciones' }).getByRole('list', { name: 'Catálogos' }).getByRole('link', { name: 'Prioridades' }).click()
+  await expect(page.getByRole('heading', { name: 'Prioridades', exact: true })).toBeVisible()
+  await expect(names()).toHaveText(['Baja', 'Media', 'Alta', 'Crítica'])
+  await expect(page.getByRole('row').filter({ hasText: 'Media' })).toContainText('Predeterminado')
+
+  await page.locator('a[href="#/itdesk.priority/new"]').first().click()
+  await page.getByLabel('Nombre').fill('Inmediata')
+  await page.getByLabel('Tono').selectOption({ label: 'Urgente' })
+  await page.getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.locator('dl.record')).toContainText('Inmediata')
+  await page.getByRole('link', { name: 'Volver a la lista' }).click()
+  await expect(names()).toHaveText(['Baja', 'Media', 'Alta', 'Crítica', 'Inmediata'])
+
+  // Up one place, without leaving the list: the cursor stays on the button and it is said.
+  await page.getByRole('button', { name: 'Subir Inmediata' }).click()
+  await expect(names()).toHaveText(['Baja', 'Media', 'Alta', 'Inmediata', 'Crítica'])
+  await expect(page.getByRole('button', { name: 'Subir Inmediata' })).toBeFocused()
+  await expect(page.getByText('Inmediata subió al lugar 4.')).toBeAttached()
+
+  await page.getByRole('link', { name: 'Inmediata', exact: true }).click()
+  await page.getByRole('button', { name: 'Marcar como predeterminado' }).click()
+  await expect(marks).toContainText('Predeterminado')
+  await expect(page.getByRole('button', { name: 'Desactivar' })).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Volver a la lista' }).click()
+  await page.getByRole('link', { name: 'Baja', exact: true }).click()
+  await page.getByRole('button', { name: 'Desactivar' }).click()
+  await expect(marks).toContainText('Inactivo')
+  await expect(page.getByRole('button', { name: 'Reactivar' })).toBeVisible()
+
+  // A new ticket offers the active ones in the order of the catalog, with the new default chosen.
+  const title = `Servidor de correo caído ${Date.now()}`
+  await page.goto('/#/itdesk.ticket/new')
+  const priority = page.getByLabel('Prioridad')
+  await expect(priority.locator('option')).toHaveText(['Media', 'Alta', 'Inmediata', 'Crítica'])
+  await expect(priority.locator('option:checked')).toHaveText('Inmediata')
+  await page.getByLabel('Título').fill(title)
+  await page.getByLabel('Descripción').fill('Nadie recibe correo desde las ocho.')
+  await page.getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.locator('dl.record')).toContainText(title)
+  await expect(page.locator('dl.record .tag.danger')).toHaveText('Inmediata')
+  await page.getByRole('link', { name: 'Volver a la lista' }).click()
+  await expect(page.getByRole('row').nth(1)).toContainText('Inmediata')
+})
+

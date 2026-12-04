@@ -13,6 +13,8 @@ export interface NavItem {
   icon: ReactNode
   /** The first part of the route this option owns. */
   section: string
+  /** A catalog of the module: it goes after its documents, under the title of the catalogs. */
+  isCatalog?: boolean
 }
 
 export interface NavGroup {
@@ -34,12 +36,15 @@ export function navigationOf(account: SignedIn, documents: DocumentSummary[], pa
   for (const module of [...packages].sort((a, b) => a.label.localeCompare(b.label))) {
     const items = documents
       .filter((document) => document.package === module.name)
+      // The documents of work first, then the catalogs; each kind in the order the server gave.
+      .sort((a, b) => Number(a.isCatalog === true) - Number(b.isCatalog === true))
       .map((document) => ({
         href: listPath(document.key),
         // Where a document is many it goes by its plural, when the module declares one.
         label: document.pluralLabel ?? document.label,
         icon: <DocumentIcon name={document.icon} />,
         section: document.key,
+        isCatalog: document.isCatalog === true,
       }))
     if (items.length > 0) groups.push({ key: module.name, label: module.label, module, items })
   }

@@ -28,7 +28,7 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
     public const int NameMaxLength = 100;
 
     // Arbitrary, fixed number: two servers starting at once take turns to create the factory roles.
-    private const long SeedLock = 0x4F534D45_524F4C45; // "OSMEROLE"
+    internal const long SeedLock = 0x4F534D45_524F4C45; // "OSMEROLE"
 
     private const string UniqueViolation = "23505";
 

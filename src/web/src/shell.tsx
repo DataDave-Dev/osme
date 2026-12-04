@@ -202,16 +202,32 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
                   <ChevronDown aria-hidden="true" size={14} />
                 </button>
                 {open && (
-                  <ul id={`nav-${group.key}`}>
-                    {group.items.map((item) => (
-                      <li key={item.href}>
-                        <a href={item.href} aria-current={item.section === section ? 'page' : undefined}>
-                          {item.icon}
-                          {item.label}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
+                  <div id={`nav-${group.key}`}>
+                    {/* The catalogs of a module go after its documents, under a title of their own. */}
+                    {[false, true].map((ofCatalogs) => {
+                      const items = group.items.filter((item) => (item.isCatalog === true) === ofCatalogs)
+                      if (items.length === 0) return null
+                      return (
+                        <div key={String(ofCatalogs)}>
+                          {ofCatalogs && (
+                            <p className="subgroup-title" id={`nav-${group.key}-catalogs`}>
+                              {t('catalogs')}
+                            </p>
+                          )}
+                          <ul aria-labelledby={ofCatalogs ? `nav-${group.key}-catalogs` : undefined}>
+                            {items.map((item) => (
+                              <li key={item.href}>
+                                <a href={item.href} aria-current={item.section === section ? 'page' : undefined}>
+                                  {item.icon}
+                                  {item.label}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )
+                    })}
+                  </div>
                 )}
               </div>
             )

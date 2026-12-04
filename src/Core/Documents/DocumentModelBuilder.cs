@@ -42,11 +42,12 @@ public static partial class DocumentModelBuilder
         {
             var field = property.GetCustomAttribute<FieldAttribute>();
             if (field is null) continue;
-            fields.Add(ToField(type, property, field));
+            fields.Add(ToField(package, type, property, field, document.Catalog));
         }
 
         var states = StatesOf(type);
         var transitions = TransitionsOf(type, states);
+        var catalog = CatalogOf(type, document, fields, states);
         foreach (var field in fields)
             if (field.RequiredIn?.FirstOrDefault(state => states?.Any(s => s.Value == state) != true) is { } missing)
                 throw new ArgumentException(
@@ -76,7 +77,7 @@ public static partial class DocumentModelBuilder
 
         return new DocumentDescription(
             package, name, document.Label, fields, document.PluralLabel, document.Description, document.Icon, states, transitions,
-            document.Comments, document.Attachments);
+            document.Comments, document.Attachments, catalog);
     }
 
     private static List<StateDescription>? StatesOf(Type type)
@@ -134,7 +135,7 @@ public static partial class DocumentModelBuilder
 
     public static bool IsIdentifier(string value) => Identifier().IsMatch(value);
 
-    private static FieldDescription ToField(Type type, PropertyInfo property, FieldAttribute field)
+    private static FieldDescription ToField(string package, Type type, PropertyInfo property, FieldAttribute field, bool inCatalog)
     {
         var where = $"{type.FullName}.{property.Name}";
         if (property.PropertyType != typeof(string))
@@ -144,6 +145,12 @@ public static partial class DocumentModelBuilder
         RequireIdentifier(name, where);
         if (FixedColumns.Contains(name) || ReservedColumns.Contains(name))
             throw new ArgumentException($"{where}: '{name}' is a column the engine already provides.");
+        if (inCatalog && CatalogColumns.Contains(name))
+            throw new CatalogDeclarationException($"{where}: '{name}' is a column the engine already provides.");
+
+        if (field.Reference is not null) return ToReference(package, where, name, field);
+        if (field.Replaces is not null)
+            throw new CatalogDeclarationException($"{where}: only a reference field replaces another one.");
 
         if (field.Account)
         {

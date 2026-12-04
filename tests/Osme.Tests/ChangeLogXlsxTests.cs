@@ -140,7 +140,8 @@ public class ChangeLogXlsxTests
         static int DataRows(List<string[]> rows) => rows.Count - rows.FindIndex(row => row.Contains("Campo")) - 1;
         Assert.Equal(250, DataRows(reports));
         Assert.DoesNotContain(reports, row => row.Contains(job));
-        Assert.Equal(251, DataRows(everything));
+        // The job, and the name and the tone of each of the four priorities the installation is born with.
+        Assert.Equal(251 + 8, DataRows(everything));
     }
 
     [Fact]
