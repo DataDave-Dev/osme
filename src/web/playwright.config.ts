@@ -14,6 +14,7 @@ export default defineConfig({
   fullyParallel: false,
   use: {
     baseURL: `https://localhost:${port}`,
+    locale: 'es-MX',
     // The server's certificate is its own, self-signed.
     ignoreHTTPSErrors: true,
     // Set PLAYWRIGHT_CHROMIUM to use a browser already installed instead of Playwright's download.
