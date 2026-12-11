@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
+import { getLanguage } from './messages'
+
 export type FieldType = 'text' | 'long_text' | 'option' | 'datetime' | 'state' | 'account' | 'reference'
 
 /** What a state means at a glance (decision 0032). */
@@ -318,7 +320,9 @@ const sessionCodes = ['unauthenticated', 'setup_required', 'setup_done', 'passwo
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   let body: { ok?: unknown; data?: unknown; error?: { code?: unknown; fields?: unknown } | null } | null
   try {
-    const response = await fetch(url, init)
+    const headers = new Headers(init?.headers)
+    if (!headers.has('Accept-Language')) headers.set('Accept-Language', getLanguage())
+    const response = await fetch(url, { ...init, headers })
     body = await response.json()
   } catch {
     throw new ApiFailure(UNREACHABLE)
@@ -408,6 +412,10 @@ export const api = {
     call<DocumentRecord>(`/api/docs/${encode(key)}/${encode(id)}/move`, json('POST', { version, direction })),
   changeLog: (filter: ChangeLogFilter) => call<ChangeLogPage>(`/api/change-log${changeLogQuery(filter)}`),
   /** Where the file of what the filters show is downloaded from: the formatted workbook, or the plain CSV. */
-  changeLogExportUrl: (filter: ChangeLogFilter, format: 'xlsx' | 'csv') =>
-    `/api/change-log/export${format === 'xlsx' ? '.xlsx' : ''}${changeLogQuery(filter)}`,
+  changeLogExportUrl: (filter: ChangeLogFilter, format: 'xlsx' | 'csv') => {
+    const query = changeLogQuery(filter)
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const extra = `lang=${encodeURIComponent(getLanguage())}${tz ? `&tz=${encodeURIComponent(tz)}` : ''}`
+    return `/api/change-log/export${format === 'xlsx' ? '.xlsx' : ''}${query ? `${query}&${extra}` : `?${extra}`}`
+  },
 }

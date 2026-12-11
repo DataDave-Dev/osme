@@ -20,8 +20,9 @@ public sealed record PackageManifest(string Name, string Version, IReadOnlyList<
 /// <param name="Folder">Where the package lives on disk; null for the core, which is not a package folder.</param>
 public sealed record LoadedPackage(
     PackageManifest Manifest, IReadOnlyList<DocumentDescription> Documents, IReadOnlyList<FactoryRole> FactoryRoles,
-    string? Folder = null)
+    string? Folder = null, PackageTranslations? Translations = null)
 {
+    public PackageTranslations EffectiveTranslations => Translations ?? PackageTranslations.Empty;
     /// <summary>The two logos a package may bring next to its assembly, for light and for dark backgrounds.</summary>
     public static readonly IReadOnlyDictionary<string, string> LogoFiles =
         new Dictionary<string, string> { ["logo"] = "logo.svg", ["logo-dark"] = "logo-dark.svg" };
@@ -75,8 +76,9 @@ public static class PackageLoader
     public static IReadOnlyList<LoadedPackage> Load(
         string packagesPath, ILogger logger, Func<IReadOnlyList<DocumentDescription>, string?>? refusal = null)
     {
-        var core = PackageManifest.Read(typeof(PackageAttribute).Assembly)!;
-        var loaded = new List<LoadedPackage> { new(core, [], []) };
+        var coreAssembly = typeof(PackageAttribute).Assembly;
+        var core = PackageManifest.Read(coreAssembly)!;
+        var loaded = new List<LoadedPackage> { new(core, [], [], Translations: PackageTranslations.Load(coreAssembly)) };
         var pending = Discover(packagesPath, logger);
 
         while (pending.Count > 0)
@@ -94,7 +96,7 @@ public static class PackageLoader
                 continue;
             }
 
-            loaded.Add(new LoadedPackage(ready.Manifest, documents, factoryRoles, ready.Folder));
+            loaded.Add(new LoadedPackage(ready.Manifest, documents, factoryRoles, ready.Folder, PackageTranslations.Load(ready.Assembly)));
             logger.LogInformation("Loaded package {Package} {Version}", ready.Manifest.Name, ready.Manifest.Version);
         }
 

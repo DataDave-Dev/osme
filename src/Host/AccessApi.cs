@@ -13,7 +13,8 @@ public sealed record Caller(Session Session, Account Account, string Token);
 /// The gate every /api request goes through, and the routes of the initial setup and of the
 /// session (change 0-2-1, decisions 3, 12 and 13; change 0-2-2, decisions 5, 6, 18, 19 and 25).
 /// </summary>
-public sealed class AccessApi(InitialSetup setup, Sessions sessions, SignIn signIn, Accounts accounts, AccessLog log)
+public sealed class AccessApi(
+    InitialSetup setup, Sessions sessions, SignIn signIn, Accounts accounts, AccessLog log, Roles? roles = null)
 {
     public const string CookieName = "__Host-osme_session";
 
@@ -216,7 +217,7 @@ public sealed class AccessApi(InitialSetup setup, Sessions sessions, SignIn sign
         app.MapGet(SessionPath, async (HttpContext context, CancellationToken cancel) =>
         {
             return await ResolveAsync(context) is { } caller
-                ? Api.Ok(await SignedInAsync(caller.Account, cancel))
+                ? Api.Ok(await SignedInAsync(caller.Account, RequestLanguage.Resolve(context.Request), cancel))
                 : Api.Ok(await SignedOutAsync(cancel));
         });
 
@@ -245,7 +246,7 @@ public sealed class AccessApi(InitialSetup setup, Sessions sessions, SignIn sign
                 log.Info(
                     "initial setup done by {Actor}, {Username} is the administrator",
                     caller.Account.Username, UsernameRules.Normalize(Text(body, "username")));
-                return Api.Ok(await SignedInAsync(caller.Account, cancel), StatusCodes.Status201Created);
+                return Api.Ok(await SignedInAsync(caller.Account, RequestLanguage.Resolve(context.Request), cancel), StatusCodes.Status201Created);
             }
         });
 
@@ -281,7 +282,7 @@ public sealed class AccessApi(InitialSetup setup, Sessions sessions, SignIn sign
                     caller.Account.Id, caller.Session.Id, Text(body, "current_password"), Text(body, "password"), cancel);
                 return errors.Count > 0
                     ? Api.Fail(StatusCodes.Status422UnprocessableEntity, "validation", errors)
-                    : Api.Ok(await SignedInAsync((await accounts.FindAsync(caller.Account.Id, cancel))!, cancel));
+                    : Api.Ok(await SignedInAsync((await accounts.FindAsync(caller.Account.Id, cancel))!, RequestLanguage.Resolve(context.Request), cancel));
             }
         });
     }
@@ -300,9 +301,15 @@ public sealed class AccessApi(InitialSetup setup, Sessions sessions, SignIn sign
     private async Task<object> SignedOutAsync(CancellationToken cancel) =>
         await CompanyAsync(cancel) is { } company ? new { State = "signed_out", Company = company } : new { State = "signed_out" };
 
-    private async Task<object> SignedInAsync(Account account, CancellationToken cancel)
+    private async Task<object> SignedInAsync(Account account, string lang, CancellationToken cancel)
     {
         var company = await CompanyAsync(cancel);
+        var accountRoles = account.Roles;
+        if (roles is not null && accountRoles.Count > 0)
+        {
+            var translated = (await roles.ListAsync(cancel, lang)).ToDictionary(r => r.Id, r => r.Name);
+            accountRoles = [.. accountRoles.Select(r => translated.TryGetValue(r.Id, out var name) ? r with { Name = name } : r)];
+        }
         return new
         {
             State = "signed_in",
@@ -311,7 +318,7 @@ public sealed class AccessApi(InitialSetup setup, Sessions sessions, SignIn sign
             Company = company,
             Account = new { account.Id, account.Username, account.Name, account.MustChangePassword, account.IsSystem },
             account.IsAdministrator,
-            account.Roles,
+            Roles = accountRoles,
             account.Permissions,
         };
     }
@@ -321,7 +328,7 @@ public sealed class AccessApi(InitialSetup setup, Sessions sessions, SignIn sign
     private async Task<IResult> EnterAsync(HttpContext context, string token, Guid accountId, int status, CancellationToken cancel)
     {
         context.Response.Cookies.Append(CookieName, token, Cookie(Sessions.TotalLimit));
-        return Api.Ok(await SignedInAsync((await accounts.FindAsync(accountId, cancel))!, cancel), status);
+        return Api.Ok(await SignedInAsync((await accounts.FindAsync(accountId, cancel))!, RequestLanguage.Resolve(context.Request), cancel), status);
     }
 
     private static CookieOptions Cookie(TimeSpan? maxAge) => new()

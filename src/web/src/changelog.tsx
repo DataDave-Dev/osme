@@ -2,6 +2,7 @@
 import { Download, FileSpreadsheet, ScrollText } from 'lucide-react'
 import { useState } from 'react'
 import { api, type ChangeLogFilter, type ChangeLogPage } from './api'
+import { DateField } from './date-picker'
 import { t, type MessageKey } from './messages'
 import { recordPath } from './paths'
 import { changeText, formatDateTime } from './records'
@@ -70,14 +71,8 @@ export function ChangeLogScreen() {
             ))}
           </select>
         </div>
-        <div className="field">
-          <label htmlFor="log-from">{t('filterFrom')}</label>
-          <input id="log-from" type="date" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="log-to">{t('filterTo')}</label>
-          <input id="log-to" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
-        </div>
+        <DateField id="log-from" label={t('filterFrom')} value={from} max={to || undefined} onChange={setFrom} />
+        <DateField id="log-to" label={t('filterTo')} value={to} min={from || undefined} onChange={setTo} />
       </div>
 
       <Loaded load={load}>

@@ -75,10 +75,14 @@ var setup = new InitialSetup(dataSource, clock);
 // What can be granted comes from the loaded packages; their factory roles are created once.
 var catalog = new PermissionCatalog(packages);
 var roles = new Roles(dataSource, catalog, clock);
+roles.SetTranslations(packages);
 await roles.SeedAsync(packages.SelectMany(p => p.FactoryRoles), app.Logger);
 
 var accounts = new Accounts(dataSource, sessions, catalog, clock, accessLog);
-var access = new AccessApi(setup, sessions, new SignIn(dataSource, sessions, clock, accessLog), accounts, accessLog);
+var access = new AccessApi(setup, sessions, new SignIn(dataSource, sessions, clock, accessLog), accounts, accessLog, roles);
+
+var translations = new Translations(packages);
+store.SetTranslations(packages);
 
 // First of all: the headers also go on what the handler below answers after a failure.
 SecurityHeaders.Use(app);
@@ -97,15 +101,24 @@ access.UseGate(app);
 RequestBodies.UseLimitAndTexts(app);
 access.UseLine(app);
 access.MapRoutes(app);
-new RolesApi(roles, catalog, accessLog).MapRoutes(app);
+new RolesApi(roles, catalog, accessLog, documents, translations).MapRoutes(app);
 new UsersApi(
-    new AccountAdministration(dataSource, sessions, clock, accessLog), new CoreSettings(dataSource, clock), accessLog).MapRoutes(app);
+    new AccountAdministration(dataSource, sessions, clock, accessLog), new CoreSettings(dataSource, clock), accessLog, roles).MapRoutes(app);
 
 // Needs a session and nothing else: it says what is installed, not what it holds.
-app.MapGet("/api/packages", () =>
-    Api.Ok(packages
+app.MapGet("/api/packages", (HttpContext context) =>
+{
+    var lang = RequestLanguage.Resolve(context.Request);
+    return Api.Ok(packages
         .OrderBy(p => p.Manifest.Name, StringComparer.Ordinal)
-        .Select(p => new { p.Manifest.Name, p.Manifest.Version, p.Manifest.Label, p.HasLogo })));
+        .Select(p => new
+        {
+            p.Manifest.Name,
+            p.Manifest.Version,
+            Label = translations.PackageLabel(p.Manifest.Name, p.Manifest.Label, lang),
+            p.HasLogo,
+        }));
+});
 
 // The logo of a package, for the header of the interface and for the screens before a session:
 // the gate lets it through without one. Looked up by name among the loaded packages and by a
@@ -121,9 +134,9 @@ app.MapGet("/api/packages/{name}/{logo}", (string name, string logo, HttpContext
 });
 
 var changeLog = new ChangeLog(dataSource);
-var changeLogApi = new ChangeLogApi(changeLog, documents, accounts, store, clock);
+var changeLogApi = new ChangeLogApi(changeLog, documents, accounts, store, clock, translations);
 changeLogApi.MapRoutes(app);
-var documentsApi = new DocumentsApi(documents, store, setup, changeLog, changeLogApi, accounts);
+var documentsApi = new DocumentsApi(documents, store, setup, changeLog, changeLogApi, accounts, translations);
 documentsApi.MapRoutes(app);
 
 // The files people attach live in the data folder of the installation, never under what is served.

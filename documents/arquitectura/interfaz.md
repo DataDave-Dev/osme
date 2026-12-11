@@ -73,7 +73,7 @@ La interfaz se arma con un **sistema de componentes** ([decisión 0032](../decis
 
 ```
 +--------------------------------------------------------------------+
-| [=] logo  Módulo  [ Buscar opción ]            Empresa | (AD) Cuenta v |
+| logo  Módulo  [=]  [ Buscar opción ]            Empresa | (AD) Cuenta v |
 +----------------------+---------------------------------------------+
 | MÓDULO             v | Módulo › Opción                             |
 |  [i] Opción actual   | [icono] Título de pantalla   [ Acción principal ] |
@@ -85,10 +85,10 @@ La interfaz se arma con un **sistema de componentes** ([decisión 0032](../decis
 +----------------------+---------------------------------------------+
 ```
 
-- **Barra superior.** Petróleo oscuro, a todo lo ancho. De izquierda a derecha: el botón que oculta y muestra la barra lateral, el logo (el del módulo donde se está, o el de OSME), el nombre del módulo actual, el buscador de opciones, el nombre de la empresa y la cuenta. No hay botón para cambiar de módulo mientras solo exista uno.
-- **Buscador de opciones.** Filtra las opciones de la barra lateral por nombre mientras se escribe, sin distinguir mayúsculas ni acentos. Mientras hay algo escrito, la barra lateral se muestra aunque esté oculta.
-- **Cuenta.** Las iniciales y el nombre abren un menú con el nombre completo, el usuario, "Cambiar contraseña" y "Salir". Se cierra con Escape y al hacer clic fuera.
-- **Barra lateral.** Clara, de 244 px. Las opciones se agrupan por módulo; cada grupo lleva el nombre del módulo como rótulo y se pliega y despliega. Cada opción lleva su icono: el que declara el documento, o el de la pantalla del núcleo. La opción actual va rellena en petróleo con texto blanco; es lo único relleno de la barra. Solo aparecen las opciones que la cuenta puede ver; un grupo sin opciones visibles no aparece.
+- **Barra superior.** Petróleo oscuro, a todo lo ancho. De izquierda a derecha: el logo (el del módulo donde se está, o el de OSME), el nombre del módulo actual, el botón que oculta y muestra la barra lateral, el buscador de opciones, el nombre de la empresa y la cuenta. No hay botón para cambiar de módulo mientras solo exista uno. En pantalla angosta (`< 768 px`) oculta el buscador, la empresa y el nombre junto a las iniciales, manteniendo el botón de menú después del logo/módulo y la cuenta a la derecha.
+- **Buscador de opciones.** Filtra las opciones de la barra lateral por nombre mientras se escribe, sin distinguir mayúsculas ni acentos. Mientras hay algo escrito, la barra lateral se muestra aunque esté oculta. En móvil (`< 768 px`) vive dentro del cajón de navegación.
+- **Cuenta.** Las iniciales y el nombre abren un menú con el nombre completo, el usuario, el selector de idioma (`Español` / `English`), "Cambiar contraseña" y "Salir". Se cierra con Escape y al hacer clic fuera.
+- **Barra lateral.** Clara, de 244 px. Las opciones se agrupan por módulo; cada grupo lleva el nombre del módulo como rótulo y se pliega y despliega. Cada opción lleva su icono: el que declara el documento, o el de la pantalla del núcleo. La opción actual va rellena en petróleo con texto blanco; es lo único relleno de la barra. Solo aparecen las opciones que la cuenta puede ver; un grupo sin opciones visibles no aparece. En pantalla angosta (`< 768 px`) abre como cajón lateral desde la izquierda con fondo atenuado y cierre con Escape.
 - **Migas de pan.** Sobre el título, en texto de apoyo: módulo y opción; al crear, también "Nuevo". Dentro de un registro, la opción es un enlace a su lista y ya no se marca como la página actual. No repiten la empresa, que ya está en la barra superior.
 - **Encabezado de pantalla.** Igual en todas: un cuadro petróleo con el icono, el título, una línea que dice para qué sirve (cuando el documento la declara) y, a la derecha, las acciones con la principal al final. En la lista de un documento el título es su nombre en plural.
 - **Contenido.** Usa todo el ancho disponible, sin ancho máximo ([decisión 0026](../decisiones/0026-aprovechar-el-ancho.md)).
@@ -121,7 +121,8 @@ Los construidos son **[D]**, en su forma general y en el detalle que lista la de
 | Etiqueta de campo | La etiqueta con su marca: asterisco en el rojo de peligro junto a la del obligatorio, oculto al lector de pantalla, que lo oye en el control; "(opcional)" en gris junto a la del que puede quedar vacío. Sin leyenda y sin la palabra "obligatorio". La entrada frena igual y no lleva asteriscos, pero su control también lo dice al lector. Una sola pieza para los formularios escritos a mano y los del motor de documentos |
 | Tarjeta | Fondo blanco, línea `#dfe6e9`, esquina de 12 px, sombra mínima. Su título, cuando lo lleva, va arriba sobre una línea |
 | Formulario | En una tarjeta, con sus botones en una franja gris al pie |
-| Tabla | En una tarjeta. Encabezado claro con rótulos pequeños en mayúsculas; renglones de 52 px separados por una línea; el primer dato, en peso 600, es el enlace al registro |
+| Tabla | En una tarjeta. Encabezado claro con rótulos pequeños en mayúsculas; renglones de 52 px separados por una línea; el primer dato, en peso 600, es el enlace al registro. En pantalla angosta (`< 768 px`) cada renglón pasa a tarjeta apilada |
+| Campo de fecha | Entrada de texto con máscara según el idioma (`dd/mm/aaaa` en español, `mm/dd/aaaa` en inglés) y botón que abre un calendario flotante traducido al idioma activo (meses, días de la semana, Hoy y Limpiar) |
 | Etiqueta de estado | Rectángulo de 6 px de esquina con el color de su significado, su tinte y su línea, y delante un punto o un icono. Sin significado, neutra |
 | Aviso | Renglón con el icono y el color de su significado: verde para lo hecho, ámbar para lo que no se encuentra o no se puede, rojo para lo que falló o hay que corregir, azul para lo que solo se informa |
 | Lista vacía | Tarjeta alta con el icono del documento en un cuadro turquesa claro, lo que falta y el botón para crear el primero |

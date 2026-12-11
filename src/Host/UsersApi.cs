@@ -8,16 +8,31 @@ namespace Osme.Host;
 /// Accounts, for whoever has the Users view, and the access settings of the installation, for
 /// whoever has the Access settings view (change 0-2-1, decisions 3, 10 and 15).
 /// </summary>
-public sealed class UsersApi(AccountAdministration accounts, CoreSettings settings, AccessLog log)
+public sealed class UsersApi(AccountAdministration accounts, CoreSettings settings, AccessLog log, Roles? roles = null)
 {
     public void MapRoutes(WebApplication app)
     {
         app.MapGet("/api/users", async (HttpContext context, CancellationToken cancel) =>
-            RefuseUsers(context) ?? Api.Ok(await accounts.ListAsync(cancel)));
+        {
+            if (RefuseUsers(context) is { } refusal) return refusal;
+            var users = await accounts.ListAsync(cancel);
+            if (roles is null) return Api.Ok(users);
+            var translated = (await roles.ListAsync(cancel, RequestLanguage.Resolve(context.Request))).ToDictionary(r => r.Id, r => r.Name);
+            return Api.Ok(users.Select(u => u with
+            {
+                Roles = [.. u.Roles.Select(r => translated.TryGetValue(r.Id, out var name) ? r with { Name = name } : r)],
+            }));
+        });
 
         // What the users screen offers to assign. Whoever has the Users view may not have the Roles one.
         app.MapGet("/api/users/roles", async (HttpContext context, CancellationToken cancel) =>
-            RefuseUsers(context) ?? Api.Ok(await accounts.AssignableRolesAsync(cancel)));
+        {
+            if (RefuseUsers(context) is { } refusal) return refusal;
+            var assignable = await accounts.AssignableRolesAsync(cancel);
+            if (roles is null) return Api.Ok(assignable);
+            var translated = (await roles.ListAsync(cancel, RequestLanguage.Resolve(context.Request))).ToDictionary(r => r.Id, r => r.Name);
+            return Api.Ok(assignable.Select(r => translated.TryGetValue(r.Id, out var name) ? r with { Name = name } : r));
+        });
 
         app.MapPost("/api/users", async (HttpContext context, CancellationToken cancel) =>
         {

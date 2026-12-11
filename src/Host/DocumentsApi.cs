@@ -12,7 +12,7 @@ namespace Osme.Host;
 /// </summary>
 public sealed class DocumentsApi(
     IReadOnlyDictionary<string, DocumentDescription> documents, DocumentStore store, InitialSetup setup,
-    ChangeLog changeLog, ChangeLogApi changeLogView, Accounts accounts)
+    ChangeLog changeLog, ChangeLogApi changeLogView, Accounts accounts, Translations? translations = null)
 {
     /// <summary>How many movements the history of a record delivers at most (change 0-3-1, decision 16.3).</summary>
     public const int HistoryLimit = 200;
@@ -24,14 +24,20 @@ public sealed class DocumentsApi(
     {
         // The interface does not know any document: this is how it learns which ones to offer.
         app.MapGet("/api/meta", (HttpContext context) =>
-            Api.Ok(documents.Values
+        {
+            var lang = RequestLanguage.Resolve(context.Request);
+            return Api.Ok(documents.Values
                 .Where(d => Readable(context, d.Key) is not null)
-                .Select(d => new { d.Key, d.Label, d.Package, d.PluralLabel, d.Icon, d.IsCatalog })));
+                .Select(d => translations?.TranslateDocument(d, lang) ?? d)
+                .Select(d => new { d.Key, d.Label, d.Package, d.PluralLabel, d.Icon, d.IsCatalog }));
+        });
 
         // The description also says what this account may do with the document, so the interface offers only that.
         app.MapGet("/api/meta/{key}", (string key, HttpContext context) =>
         {
-            if (Readable(context, key) is not { Document: var d }) return Api.NotFound();
+            if (Readable(context, key) is not { Document: var raw }) return Api.NotFound();
+            var lang = RequestLanguage.Resolve(context.Request);
+            var d = translations?.TranslateDocument(raw, lang) ?? raw;
             var account = AccessApi.CallerOf(context).Account;
             return Api.Ok(new
             {
@@ -48,13 +54,13 @@ public sealed class DocumentsApi(
 
         app.MapGet("/api/docs/{key}", async (string key, HttpContext context, CancellationToken cancel) =>
             Readable(context, key) is { } access
-                ? Api.Ok(await store.ListAsync(access.Document, access.OnlyCreatedBy, cancel))
+                ? Api.Ok(await store.ListAsync(access.Document, access.OnlyCreatedBy, cancel, RequestLanguage.Resolve(context.Request)))
                 : Api.NotFound());
 
         app.MapGet("/api/docs/{key}/{id}", async (string key, string id, HttpContext context, CancellationToken cancel) =>
             Readable(context, key) is { } access
             && Guid.TryParse(id, out var guid)
-            && await store.GetAsync(access.Document, guid, access.OnlyCreatedBy, cancel) is { } record
+            && await store.GetAsync(access.Document, guid, access.OnlyCreatedBy, cancel, RequestLanguage.Resolve(context.Request)) is { } record
                 ? Api.Ok(record)
                 : Api.NotFound());
 
@@ -70,13 +76,14 @@ public sealed class DocumentsApi(
 
             // The newest ones; what came before them is in the change log of the installation.
             // What is of an internal note is of whoever sees every record: for the rest it is not there, nor counted.
+            var lang = RequestLanguage.Resolve(context.Request);
             var entries = await changeLog.ListAsync(
                 new ChangeLogFilter(access.Document.Key, guid, WithInternal: access.OnlyCreatedBy is null), HistoryLimit, cancel);
-            var names = await changeLogView.NamesAsync(cancel);
+            var names = await changeLogView.NamesAsync(cancel, lang);
             return Api.Ok(entries.Select(entry => new
             {
                 entry.Id, entry.OccurredAt, entry.Action, By = entry.AccountName, entry.IsInternal,
-                Changes = changeLogView.Shown(entry, names),
+                Changes = changeLogView.Shown(entry, names, lang),
             }));
         });
 
@@ -104,7 +111,7 @@ public sealed class DocumentsApi(
             var account = AccessApi.CallerOf(context).Account;
             if (!account.Can(PermissionCatalog.CreateOf(access.Document)) && !account.Can(PermissionCatalog.UpdateOf(access.Document)))
                 return Api.Fail(StatusCodes.Status403Forbidden, "forbidden");
-            return Api.Ok(await store.ActiveValuesAsync(catalog, cancel));
+            return Api.Ok(await store.ActiveValuesAsync(catalog, cancel, RequestLanguage.Resolve(context.Request)));
         });
 
         // What is done to a value of a catalog besides editing it, with the version that was
@@ -133,7 +140,7 @@ public sealed class DocumentsApi(
                         return Api.Invalid([new FieldError(DirectionField, DocumentValidator.InvalidOption, Options: [Up, Down])]);
 
                     var author = new Author(account.Id, await CompanyIdAsync(cancel));
-                    var outcome = await store.ActAsync(access.Document, guid, version, what, author, cancel);
+                    var outcome = await store.ActAsync(access.Document, guid, version, what, author, cancel, RequestLanguage.Resolve(context.Request));
                     return outcome.Status switch
                     {
                         UpdateStatus.Done => Api.Ok(outcome.Record!),
@@ -161,7 +168,7 @@ public sealed class DocumentsApi(
                 var author = new Author(account.Id, await CompanyIdAsync(cancel));
                 try
                 {
-                    return Api.Ok(await store.InsertAsync(access.Document, result.Values, author, cancel), StatusCodes.Status201Created);
+                    return Api.Ok(await store.InsertAsync(access.Document, result.Values, author, cancel, RequestLanguage.Resolve(context.Request)), StatusCodes.Status201Created);
                 }
                 catch (DocumentRejectedException rejected)
                 {
@@ -200,7 +207,7 @@ public sealed class DocumentsApi(
                         if (patch.Changes.GetValueOrDefault(field.Name) is { } account && Guid.TryParse(account, out var id) && !await accepts(id))
                             errors.Add(new FieldError(field.Name, DocumentValidator.InvalidAccount));
                     return isFinal || errors.Count > 0 ? null : patch.Changes;
-                }, access.OnlyCreatedBy, author, cancel);
+                }, access.OnlyCreatedBy, author, cancel, RequestLanguage.Resolve(context.Request));
 
                 return outcome.Status switch
                 {

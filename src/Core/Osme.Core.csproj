@@ -10,4 +10,7 @@
     <PackageReference Include="Npgsql" Version="10.0.4" />
     <PackageReference Include="NSec.Cryptography" Version="26.4.0" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="locales/*.json" />
+  </ItemGroup>
 </Project>

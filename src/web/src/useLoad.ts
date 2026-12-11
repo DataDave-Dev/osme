@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { useEffect, useState } from 'react'
+import { useLanguage } from './messages'
 
 export type Load<T> = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: T }
 
 /** Runs `load` whenever `key` changes, and again on `retry`. */
 export function useLoad<T>(key: string, load: () => Promise<T>, family?: string): { state: Load<T>; retry: () => void } {
+  const { language } = useLanguage()
   const [attempt, setAttempt] = useState(0)
-  const request = `${attempt}:${key}`
+  const request = key === 'session' ? `${attempt}:${key}` : `${attempt}:${key}:${language}`
   const [settled, setSettled] = useState<{ request: string; family?: string; state: Load<T> }>()
 
   useEffect(() => {

@@ -11,9 +11,9 @@ Cuarto change de la entrega 0.1 (`documents/fases/fase-00-base-ti-interno/diseno
 - **Todo texto visible pasa por traducción**: etiquetas de documentos y campos, opciones, mensajes de error y textos de la interfaz.
 - **Cada paquete trae sus propias traducciones**, junto a sus documentos.
 - **Español e inglés completos** para el núcleo y TI interno.
-- **Cada usuario elige su idioma**; fechas y números se muestran según ese idioma.
-- **Una verificación automática falla** si aparece un texto visible sin traducción.
-- **La interfaz se adapta a pantalla de celular**: navegación, lista, detalle y formulario.
+- **Cada persona elige su idioma en su navegador** (español o inglés), también antes de iniciar sesión; fechas y números se muestran según ese idioma y la zona horaria del navegador.
+- **Una verificación automática falla** si falta una clave en español o inglés o si aparece un texto visible fijo fuera del sistema de traducciones.
+- **La interfaz se adapta a pantalla de celular** desde 320 px de ancho: navegación en cajón superpuesto, barra superior compacta, listas en tarjetas apiladas, detalle, formularios y pantallas sin sesión.
 
 ## Historias
 
@@ -35,27 +35,35 @@ Cuarto change de la entrega 0.1 (`documents/fases/fase-00-base-ti-interno/diseno
 
 ## Preguntas abiertas
 
-- **Idioma de fábrica de una instalación nueva.** Asumido: el del sistema operativo o navegador de quien hace el primer arranque, con español como respaldo.
-- **Zona horaria.** Asumido: una por instalación en este change.
+Ninguna de producto. Las dos que traía esta propuesta quedaron decididas el 2026-12-10 (`design.md`, decisiones 1 y 3):
+
+- **Idioma inicial y sin sesión:** el del navegador (`es` o `en`, con español como respaldo) y un selector visible en las pantallas sin sesión, recordado en ese navegador.
+- **Zona horaria:** en pantalla se usa la zona horaria del navegador; al exportar desde el servidor se usa la que envía el cliente o la local del servidor, sin configuración adicional en Ajustes en este change.
 
 ## Llevado desde otros changes
 
-- **Textos visibles que hoy viven en el servidor** y tienen que pasar por traducción (autorizado como deuda por David De Leon, DataDave-Dev, el 2026-12-01; change `0-3-1`, decisión 16, punto 9): las etiquetas de documentos, campos, opciones, estados y transiciones que declara cada módulo; las etiquetas de sistema "Fecha de alta" y "Estado" del núcleo; y, de la exportación de la Bitácora, los encabezados del CSV, "Alta" / "Edición" y el nombre del archivo.
+- **Textos visibles que hoy viven en el servidor** y tienen que pasar por traducción (autorizado como deuda el 2026-12-01; change `0-3-1`, decisión 16, punto 9, y change `0-3-2`, decisiones 13, 16.24 y 18): las etiquetas de paquetes, documentos, campos, opciones, estados, transiciones, roles de fábrica y valores de fábrica de catálogos no renombrados; las etiquetas de sistema "Fecha de alta", "Estado", "Nombre", "Activo", "Predeterminado" y "Lugar" del núcleo; y, de la Bitácora y su exportación, las acciones, encabezados, textos de filtro y nombre del archivo.
+- **Lector de pantalla en el alta inicial en pantalla angosta** ([backlog-0.1.md](../../../documents/fases/fase-00-base-ti-interno/backlog-0.1.md), issue #33; change `0-2-3`, decisión 11): la lista visual de pasos sigue oculta en pantalla angosta (`documents/arquitectura/interfaz.md`, sección 5), y un resumen accesible informa qué pasos están hechos y cuál es el actual.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `traducciones`: cómo un paquete aporta sus textos, cómo se elige el idioma y qué pasa cuando falta una traducción.
-- `interfaz-adaptable`: qué debe poder hacerse desde una pantalla de celular y con qué tamaños mínimos.
+- `traducciones`: cómo un paquete aporta sus textos, cómo se elige el idioma en el navegador, qué formato toman fechas y números, cómo pasa la verificación automática y qué ocurre cuando falta una traducción.
+- `interfaz-adaptable`: qué debe poder hacerse desde una pantalla de celular desde 320 px de ancho, cómo se comportan el cajón lateral, la barra superior y las tarjetas apiladas, y tamaños mínimos de interacción.
 
 ### Modified Capabilities
 
-- `motor-de-documentos`: la descripción de un documento se entrega en el idioma de quien la pide.
-- `pantallas-genericas`: textos traducidos y disposición adaptable.
+- `motor-de-documentos`: la descripción de un documento y los valores activos de un campo de referencia se entregan en el idioma pedido en la petición.
+- `pantallas-genericas`: textos traducidos, selector de idioma en pantallas sin sesión y en el menú de cuenta, buscador de opciones dentro del cajón en celular y listas como tarjetas apiladas en pantalla angosta.
+- `catalogos`: los valores de fábrica cuyo nombre no ha cambiado el cliente se entregan en el idioma pedido; los renombrados conservan el nombre del cliente.
+- `permisos-por-modulo`: el catálogo de permisos y los roles de fábrica cuyo nombre no ha cambiado el cliente se entregan en el idioma pedido.
+- `bitacora-de-cambios`: las etiquetas mostradas y los archivos exportados (CSV y Excel) salen en el idioma y la zona horaria pedidos.
+- `primer-arranque`: en pantalla angosta, un lector de pantalla conoce qué pasos del alta inicial ya están hechos y cuál se está llenando.
 
 ## Impact
 
-- Toca todos los textos escritos hasta ahora en núcleo, TI interno e interfaz.
-- Agrega una verificación al flujo de integración continua.
-- Pruebas visuales en anchos de celular, tableta y escritorio.
+- Toca todos los textos escritos hasta ahora en núcleo, TI interno e interfaz (`src/Core`, `src/Host`, `src/Modules/ItDesk` y `src/web`).
+- Agrega `is_renamed` a `core.role` para distinguir roles de fábrica intactos de los renombrados por el cliente (`documents/arquitectura/base-de-datos.md`).
+- Agrega verificaciones automáticas de paridad de idiomas y de ausencia de textos fijos visibles al flujo de pruebas e integración continua.
+- Pruebas en anchos de celular (320 y 390 px), tableta (768 px) y escritorio (1440 px).

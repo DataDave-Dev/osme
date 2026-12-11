@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Osme.Core.Documents;
+using Osme.Core.Packages;
 
 namespace Osme.Core.Access;
 
@@ -32,6 +33,51 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
 
     private const string UniqueViolation = "23505";
 
+    private IReadOnlyDictionary<string, PackageTranslations> _translations = new Dictionary<string, PackageTranslations>();
+
+    public void SetTranslations(IEnumerable<LoadedPackage> packages) =>
+        _translations = packages.ToDictionary(p => p.Manifest.Name, p => p.EffectiveTranslations, StringComparer.Ordinal);
+
+    private string TranslateRoleName(string? origin, bool isSystem, bool isRenamed, string storedName, string lang)
+    {
+        if (isSystem && origin == CoreSchema.AdministratorRole && _translations.TryGetValue("core", out var coreTr))
+            return coreTr.Get(lang, "roles.administrator.label", storedName);
+        if (isRenamed || string.IsNullOrEmpty(origin)) return storedName;
+        var dot = origin.IndexOf('.');
+        if (dot <= 0) return storedName;
+        var pkg = origin[..dot];
+        var roleKey = origin[(dot + 1)..];
+        return _translations.TryGetValue(pkg, out var tr) ? tr.Get(lang, $"roles.{roleKey}.label", storedName) : storedName;
+    }
+
+    private bool MatchesAnyFactoryTranslation(string? origin, string candidate)
+    {
+        if (string.IsNullOrEmpty(origin)) return false;
+        var dot = origin.IndexOf('.');
+        if (dot <= 0) return false;
+        var pkg = origin[..dot];
+        var roleKey = origin[(dot + 1)..];
+        if (!_translations.TryGetValue(pkg, out var tr)) return false;
+        return tr.AllTranslationsOf($"roles.{roleKey}.label")
+            .Any(t => string.Equals(t, candidate, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task<bool> HasFactoryNameConflictAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, string name, Guid? excludeId, CancellationToken cancel)
+    {
+        await using var cmd = new NpgsqlCommand(
+            "SELECT origin FROM core.role WHERE origin IS NOT NULL AND NOT is_system AND NOT is_renamed"
+            + (excludeId is null ? "" : " AND id <> $1"),
+            connection, transaction);
+        if (excludeId is { } id) cmd.Parameters.AddWithValue(id);
+        await using var reader = await cmd.ExecuteReaderAsync(cancel);
+        while (await reader.ReadAsync(cancel))
+        {
+            if (MatchesAnyFactoryTranslation(reader.GetString(0), name)) return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Creates the factory roles that were never created. One that exists, by origin, is left
     /// alone whatever the customer did to it: renamed, edited or deactivated.
@@ -45,7 +91,12 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         foreach (var factory in factoryRoles)
         {
             if (await ExistsAsync(connection, transaction, "SELECT 1 FROM core.role WHERE origin = $1", cancel, factory.Origin))
+            {
+                await ExecuteAsync(connection, transaction,
+                    "UPDATE core.role SET is_renamed = true WHERE origin = $1 AND NOT is_system AND NOT is_renamed AND name <> $2",
+                    cancel, factory.Origin, factory.Label);
                 continue;
+            }
 
             // A name is never repeated: when the label is taken, the role arrives with its package in brackets.
             var name = factory.Label;
@@ -54,9 +105,10 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
 
             var now = clock.GetUtcNow();
             var id = Guid.CreateVersion7(now);
+            var isRenamed = name != factory.Label;
             await ExecuteAsync(connection, transaction,
-                "INSERT INTO core.role (id, name, origin, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)",
-                cancel, id, name, factory.Origin, now);
+                "INSERT INTO core.role (id, name, origin, is_renamed, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5)",
+                cancel, id, name, factory.Origin, isRenamed, now);
             await InsertGrantsAsync(connection, transaction, id, factory.Grants, null, now, cancel);
 
             if (name == factory.Label)
@@ -70,14 +122,14 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
     }
 
     /// <summary>Every role, active or not, by name.</summary>
-    public async Task<IReadOnlyList<Role>> ListAsync(CancellationToken cancel = default)
+    public async Task<IReadOnlyList<Role>> ListAsync(CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
-        return await ReadAsync(connection, null, null, cancel);
+        return await ReadAsync(connection, null, null, cancel, lang);
     }
 
     public async Task<RoleChange> CreateAsync(
-        string name, IReadOnlyList<Grant> permissions, Guid? by, CancellationToken cancel = default)
+        string name, IReadOnlyList<Grant> permissions, Guid? by, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         name = name.Trim();
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
@@ -85,6 +137,8 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
 
         var errors = new List<FieldError>();
         await CheckNameAsync(connection, transaction, errors, name, null, cancel);
+        if (errors.Count == 0 && await HasFactoryNameConflictAsync(connection, transaction, name, null, cancel))
+            errors.Add(new FieldError("name", "taken"));
         var grants = CheckGrants(errors, permissions);
         if (errors.Count > 0) return new RoleChange(RoleChangeStatus.Invalid, null, errors);
 
@@ -103,30 +157,48 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         }
         await InsertGrantsAsync(connection, transaction, id, grants, by, now, cancel);
 
-        var role = (await ReadAsync(connection, transaction, id, cancel)).Single();
+        var role = (await ReadAsync(connection, transaction, id, cancel, lang)).Single();
         await transaction.CommitAsync(cancel);
         return new RoleChange(RoleChangeStatus.Done, role, []);
     }
 
     /// <summary>What comes as null stays as it was. The permissions, when they come, replace the whole set.</summary>
     public async Task<RoleChange> UpdateAsync(
-        Guid id, string? name, IReadOnlyList<Grant>? permissions, bool? isActive, Guid? by, CancellationToken cancel = default)
+        Guid id, string? name, IReadOnlyList<Grant>? permissions, bool? isActive, Guid? by, CancellationToken cancel = default,
+        string lang = PackageTranslations.Spanish)
     {
         name = name?.Trim();
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
         await using var transaction = await connection.BeginTransactionAsync(cancel);
 
-        bool isSystem;
-        await using (var find = new NpgsqlCommand("SELECT is_system FROM core.role WHERE id = $1 FOR UPDATE", connection, transaction))
+        bool isSystem, currentIsRenamed;
+        string currentName;
+        string? currentOrigin;
+        await using (var find = new NpgsqlCommand("SELECT is_system, name, origin, is_renamed FROM core.role WHERE id = $1 FOR UPDATE", connection, transaction))
         {
             find.Parameters.AddWithValue(id);
-            if (await find.ExecuteScalarAsync(cancel) is not bool found) return new RoleChange(RoleChangeStatus.NotFound, null, []);
-            isSystem = found;
+            await using var reader = await find.ExecuteReaderAsync(cancel);
+            if (!await reader.ReadAsync(cancel)) return new RoleChange(RoleChangeStatus.NotFound, null, []);
+            isSystem = reader.GetBoolean(0);
+            currentName = reader.GetString(1);
+            currentOrigin = reader.IsDBNull(2) ? null : reader.GetString(2);
+            currentIsRenamed = reader.GetBoolean(3);
         }
         if (isSystem) return new RoleChange(RoleChangeStatus.SystemRole, null, []);
 
+        if (name is not null && !currentIsRenamed && currentOrigin is not null
+            && (name == currentName || MatchesAnyFactoryTranslation(currentOrigin, name)))
+        {
+            name = null;
+        }
+
         var errors = new List<FieldError>();
-        if (name is not null) await CheckNameAsync(connection, transaction, errors, name, id, cancel);
+        if (name is not null)
+        {
+            await CheckNameAsync(connection, transaction, errors, name, id, cancel);
+            if (errors.Count == 0 && await HasFactoryNameConflictAsync(connection, transaction, name, id, cancel))
+                errors.Add(new FieldError("name", "taken"));
+        }
         var grants = permissions is null ? null : CheckGrants(errors, permissions);
         if (errors.Count > 0) return new RoleChange(RoleChangeStatus.Invalid, null, errors);
 
@@ -135,7 +207,10 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         {
             await ExecuteAsync(connection, transaction, """
                 UPDATE core.role
-                SET name = coalesce($2, name), is_active = coalesce($3, is_active), updated_at = $4, updated_by = $5, version = version + 1
+                SET name = coalesce($2, name),
+                    is_renamed = CASE WHEN $2 IS NOT NULL AND origin IS NOT NULL THEN true ELSE is_renamed END,
+                    is_active = coalesce($3, is_active),
+                    updated_at = $4, updated_by = $5, version = version + 1
                 WHERE id = $1
                 """, cancel, id, (object?)name ?? DBNull.Value, (object?)isActive ?? DBNull.Value, now, (object?)by ?? DBNull.Value);
         }
@@ -154,7 +229,7 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
             await InsertGrantsAsync(connection, transaction, id, grants, by, now, cancel);
         }
 
-        var role = (await ReadAsync(connection, transaction, id, cancel)).Single();
+        var role = (await ReadAsync(connection, transaction, id, cancel, lang)).Single();
         await transaction.CommitAsync(cancel);
         return new RoleChange(RoleChangeStatus.Done, role, []);
     }
@@ -199,7 +274,8 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
     }
 
     private async Task<List<Role>> ReadAsync(
-        NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid? only, CancellationToken cancel)
+        NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid? only, CancellationToken cancel,
+        string lang = PackageTranslations.Spanish)
     {
         var granted = new Dictionary<Guid, List<Grant>>();
         await using (var list = new NpgsqlCommand(
@@ -218,7 +294,7 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
 
         var roles = new List<Role>();
         await using (var list = new NpgsqlCommand("""
-            SELECT id, name, is_active, is_system, origin FROM core.role
+            SELECT id, name, is_active, is_system, origin, is_renamed FROM core.role
             WHERE $1::uuid IS NULL OR id = $1 ORDER BY lower(name)
             """, connection, transaction))
         {
@@ -228,8 +304,11 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
             {
                 var id = reader.GetGuid(0);
                 var isSystem = reader.GetBoolean(3);
+                var origin = reader.IsDBNull(4) ? null : reader.GetString(4);
+                var isRenamed = reader.GetBoolean(5);
+                var shownName = TranslateRoleName(origin, isSystem, isRenamed, reader.GetString(1), lang);
                 roles.Add(new Role(
-                    id, reader.GetString(1), reader.GetBoolean(2), isSystem, reader.IsDBNull(4) ? null : reader.GetString(4),
+                    id, shownName, reader.GetBoolean(2), isSystem, origin,
                     // The administrator grants everything, whatever is loaded.
                     isSystem ? catalog.All : granted.GetValueOrDefault(id) ?? []));
             }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { ApiFailure, type DocumentDescription, type DocumentRecord, type HistoryEntry, type ShownChange } from './api'
-import { t } from './messages'
+import { formatDateTime as formatDateTimeFor, formatNumber } from './format'
+import { getLanguage, t } from './messages'
 
 // What the screens of a record share about it: its state, its text and its changes in words.
 
@@ -25,10 +26,8 @@ export function changeText(change: ShownChange, action: HistoryEntry['action']):
     : t('history.change', { label: change.label, old: change.old ?? t('nothing'), new: now })
 }
 
-const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
 /** An instant the way every screen shows it: the day and the time, in the language and the time of whoever looks. */
-export const formatDateTime = (instant: string) => dateTime.format(new Date(instant))
+export const formatDateTime = (instant: string) => formatDateTimeFor(instant, getLanguage())
 
 /**
  * The size of a file as a person reads it: "64 B", "47 KB" or "1.5 MB", one decimal at most.
@@ -36,7 +35,7 @@ export const formatDateTime = (instant: string) => dateTime.format(new Date(inst
  */
 export function formatSize(bytes: number): string {
   const [n, unit] = bytes < 1024 ? [bytes, 'B'] : bytes < 1024 * 1024 ? [bytes / 1024, 'KB'] : [bytes / (1024 * 1024), 'MB']
-  return t('fileSize', { n: Number(n.toFixed(1)), unit })
+  return t('fileSize', { n: formatNumber(Number(n.toFixed(1)), getLanguage()), unit })
 }
 
 /** Why an action on a value did not go through, as the screen says it. */

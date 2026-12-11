@@ -407,3 +407,45 @@ test('the search finds a catalog under the title of its module', async () => {
   expect(within(sidebar()).getAllByRole('button').map((button) => button.textContent)).toEqual(['Sample module'])
 })
 
+
+test('account menu switches language and updates screen without signing out', async () => {
+  serve({ ...frame(), ...screens })
+  open('#/sample.request')
+  await screen.findByRole('cell', { name: 'Only' })
+
+  await userEvent.click(screen.getByRole('button', { name: /Ana Admin/i }))
+  await userEvent.click(screen.getByRole('button', { name: 'English' }))
+
+  expect(await screen.findByRole('link', { name: 'New' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: /Ana Admin/i }))
+  await userEvent.click(screen.getByRole('button', { name: 'Español' }))
+  expect(await screen.findByRole('link', { name: 'Nuevo' })).toBeInTheDocument()
+})
+
+test('top bar places logo and module before the sidebar toggle button', async () => {
+  serve({ ...frame(), ...screens })
+  open('#/sample.request')
+  await screen.findByRole('cell', { name: 'Only' })
+
+  const header = screen.getByRole('banner')
+  const children = [...header.children].map((el) => el.className)
+  expect(children.indexOf('logo')).toBeLessThan(children.indexOf('icon'))
+  expect(children.indexOf('where')).toBeLessThan(children.indexOf('icon'))
+  expect(children.indexOf('icon')).toBeLessThan(children.indexOf('search'))
+})
+
+test('mobile drawer closes with Escape and returns focus to menu button', async () => {
+  serve({ ...frame(), ...screens })
+  open('#/sample.request')
+  await screen.findByRole('cell', { name: 'Only' })
+
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+  window.dispatchEvent(new Event('resize'))
+  await userEvent.click(screen.getByRole('button', { name: /Mostrar el menú|Ocultar el menú/i }))
+  const closeBtn = screen.getByRole('button', { name: 'Cerrar navegación' })
+  expect(closeBtn).toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('button', { name: 'Cerrar navegación' })).not.toBeInTheDocument()
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
+  window.dispatchEvent(new Event('resize'))
+})

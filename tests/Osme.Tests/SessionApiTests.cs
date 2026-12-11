@@ -63,7 +63,7 @@ public class SessionApiTests
             data.GetProperty("state").GetString(),
             data.GetProperty("account").GetProperty("name").GetString(),
             data.GetProperty("isAdministrator").GetBoolean()));
-        Assert.Equal("core.administrator", Assert.Single(data.GetProperty("roles").EnumerateArray()).GetProperty("name").GetString());
+        Assert.Equal("Administrador", Assert.Single(data.GetProperty("roles").EnumerateArray()).GetProperty("name").GetString());
         Assert.DoesNotContain(Right, body.GetRawText());
         Assert.DoesNotContain("hash", body.GetRawText(), StringComparison.OrdinalIgnoreCase);
         Assert.Equal(HttpStatusCode.OK, (await ApiTests.Send(browser, HttpMethod.Get, Tickets)).Status);

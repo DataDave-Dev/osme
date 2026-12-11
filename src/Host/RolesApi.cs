@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 using System.Text.Json;
 using Osme.Core.Access;
+using Osme.Core.Documents;
 
 namespace Osme.Host;
 
@@ -8,16 +9,25 @@ namespace Osme.Host;
 /// The catalog of what can be granted and the roles that grant it, for whoever has the Roles
 /// view (change 0-2-1, decisions 6 and 14).
 /// </summary>
-public sealed class RolesApi(Roles roles, PermissionCatalog catalog, AccessLog log)
+public sealed class RolesApi(
+    Roles roles, PermissionCatalog catalog, AccessLog log,
+    IReadOnlyDictionary<string, DocumentDescription>? documents = null, Translations? translations = null)
 {
     public void MapRoutes(WebApplication app)
     {
         // The role editor is drawn from this: a new document shows up without touching the interface.
         app.MapGet("/api/permissions", (HttpContext context) =>
-            Refuse(context) ?? Api.Ok(new { Core = PermissionCatalog.CoreViews, catalog.Packages }));
+        {
+            if (Refuse(context) is { } refusal) return refusal;
+            var lang = RequestLanguage.Resolve(context.Request);
+            var pkgs = translations is not null && documents is not null
+                ? translations.TranslatePermissionPackages(catalog.Packages, documents, lang)
+                : catalog.Packages;
+            return Api.Ok(new { Core = PermissionCatalog.CoreViews, Packages = pkgs });
+        });
 
         app.MapGet("/api/roles", async (HttpContext context, CancellationToken cancel) =>
-            Refuse(context) ?? Api.Ok(await roles.ListAsync(cancel)));
+            Refuse(context) ?? Api.Ok(await roles.ListAsync(cancel, RequestLanguage.Resolve(context.Request))));
 
         app.MapPost("/api/roles", async (HttpContext context, CancellationToken cancel) =>
         {
@@ -28,7 +38,7 @@ public sealed class RolesApi(Roles roles, PermissionCatalog catalog, AccessLog l
                 var body = document.RootElement;
                 if (!AccessApi.TryText(body, "name", out var name) || !TryGrants(body, out var grants)) return AccessApi.InvalidBody();
                 var actor = AccessApi.ActorOf(context);
-                var change = await roles.CreateAsync(name ?? "", grants ?? [], actor.Id, cancel);
+                var change = await roles.CreateAsync(name ?? "", grants ?? [], actor.Id, cancel, RequestLanguage.Resolve(context.Request));
                 if (change.Role is { } created) log.Info("{Actor} created role '{Role}'", actor.Username, created.Name);
                 return Answer(change, StatusCodes.Status201Created);
             }
@@ -46,7 +56,7 @@ public sealed class RolesApi(Roles roles, PermissionCatalog catalog, AccessLog l
                     || !AccessApi.TryFlag(body, "is_active", out var isActive))
                     return AccessApi.InvalidBody();
                 var actor = AccessApi.ActorOf(context);
-                var change = await roles.UpdateAsync(roleId, name, grants, isActive, actor.Id, cancel);
+                var change = await roles.UpdateAsync(roleId, name, grants, isActive, actor.Id, cancel, RequestLanguage.Resolve(context.Request));
                 if (change.Role is { } changed) log.Info("{Actor} changed role '{Role}'", actor.Username, changed.Name);
                 return Answer(change, StatusCodes.Status200OK);
             }
