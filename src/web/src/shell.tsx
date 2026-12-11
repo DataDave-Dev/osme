@@ -1,14 +1,32 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { ChevronDown, KeyRound, LogOut, PanelLeft, Search } from 'lucide-react'
+import { ChevronDown, KeyRound, LogOut, PanelLeft, Search, X } from 'lucide-react'
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
 import type { SignedIn } from './api'
 import osmeLogoDark from './brand/osme-logo-dark.svg'
-import { nameOf, t } from './messages'
+import { type Language, nameOf, t, useLanguage } from './messages'
 import type { NavGroup } from './navigation'
 import { PASSWORD_PATH } from './paths'
 import { Initials } from './ui'
 
 const STORAGE_KEY = 'osme.sidebar'
+
+function useIsMobile(onExitMobile?: () => void): boolean {
+  const [mobile, setMobile] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false))
+  const exitRef = useRef(onExitMobile)
+  useEffect(() => {
+    exitRef.current = onExitMobile
+  })
+  useEffect(() => {
+    const onResize = () => {
+      const next = window.innerWidth < 768
+      setMobile(next)
+      if (!next) exitRef.current?.()
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  return mobile
+}
 
 interface Remembered {
   folded: string[]
@@ -52,6 +70,7 @@ interface FrameProps {
 /** The account of whoever is inside: its name opens what can be done with it. */
 function AccountMenu({ account, onSignOut }: { account: SignedIn; onSignOut: () => void }) {
   const [open, setOpen] = useState(false)
+  const { language, changeLanguage } = useLanguage()
   const wrapper = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
 
@@ -86,6 +105,22 @@ function AccountMenu({ account, onSignOut }: { account: SignedIn; onSignOut: () 
             <strong>{nameOf(account.account)}</strong>
             <span>{account.account.username}</span>
           </p>
+          <div className="menu-lang" role="group" aria-label={t('languageLabel')}>
+            {(['es', 'en'] as const).map((code: Language) => (
+              <button
+                key={code}
+                type="button"
+                aria-pressed={language === code}
+                className={language === code ? 'active' : undefined}
+                onClick={() => {
+                  changeLanguage(code)
+                  setOpen(false)
+                }}
+              >
+                {t(code === 'es' ? 'languageSpanish' : 'languageEnglish')}
+              </button>
+            ))}
+          </div>
           <div role="menu" aria-label={t('accountMenu')}>
             <a role="menuitem" href={PASSWORD_PATH} onClick={() => setOpen(false)}>
               <KeyRound aria-hidden="true" size={17} />
@@ -113,6 +148,22 @@ function AccountMenu({ account, onSignOut }: { account: SignedIn; onSignOut: () 
 export function Frame({ account, groups, section, detail, nested, onSignOut, children }: FrameProps) {
   const [state, setState] = useState(remembered)
   const [query, setQuery] = useState('')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const drawerSearch = useRef<HTMLInputElement>(null)
+  const isMobile = useIsMobile(() => setDrawerOpen(false))
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    drawerSearch.current?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setDrawerOpen(false)
+      menuButton.current?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [drawerOpen])
 
   const update = (next: Remembered) => {
     setState(next)
@@ -143,13 +194,24 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
   return (
     <div className="frame">
       <header className="app-header">
+        {module?.hasLogo ? (
+          <img className="logo" src={`/api/packages/${encodeURIComponent(module.name)}/logo-dark`} alt={module.label} />
+        ) : (
+          <img className="logo" src={osmeLogoDark} alt={t('appName')} />
+        )}
+        {module && <p className="where">{module.label}</p>}
         <button
+          ref={menuButton}
           type="button"
           className="icon"
-          aria-label={t(sidebarShown ? 'hideSidebar' : 'showSidebar')}
-          aria-expanded={sidebarShown}
+          aria-label={t((isMobile ? drawerOpen : sidebarShown) ? 'hideSidebar' : 'showSidebar')}
+          aria-expanded={isMobile ? drawerOpen : sidebarShown}
           aria-controls="sidebar"
           onClick={() => {
+            if (isMobile) {
+              setDrawerOpen(!drawerOpen)
+              return
+            }
             // While searching the sidebar is in sight whatever is remembered, and the button says "hide":
             // it does so, by emptying the search and leaving the sidebar hidden.
             if (wanted !== '') {
@@ -162,12 +224,6 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
         >
           <PanelLeft aria-hidden="true" size={18} />
         </button>
-        {module?.hasLogo ? (
-          <img className="logo" src={`/api/packages/${encodeURIComponent(module.name)}/logo-dark`} alt={module.label} />
-        ) : (
-          <img className="logo" src={osmeLogoDark} alt={t('appName')} />
-        )}
-        {module && <p className="where">{module.label}</p>}
         <div className="search">
           <Search aria-hidden="true" size={16} />
           <label className="visually-hidden" htmlFor="option-search">
@@ -179,9 +235,48 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
         <AccountMenu account={account} onSignOut={onSignOut} />
       </header>
 
-      <div className="frame-body">
+      <div className={drawerOpen ? 'frame-body drawer-open' : 'frame-body'}>
+        {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
         {/* Hidden, it slides out of sight and stays in the page: out of reach of the keyboard and of a screen reader. */}
-        <nav id="sidebar" className="sidebar" aria-label={t('mainNavigation')} aria-hidden={sidebarShown ? undefined : true} inert={!sidebarShown}>
+        <nav
+          id="sidebar"
+          className={drawerOpen ? 'sidebar drawer-open' : 'sidebar'}
+          aria-label={t('mainNavigation')}
+          aria-hidden={(isMobile ? drawerOpen : sidebarShown) ? undefined : true}
+          inert={!(isMobile ? drawerOpen : sidebarShown)}
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest('a')) setDrawerOpen(false)
+          }}
+        >
+          {drawerOpen && (
+            <div className="drawer-head">
+              <div className="drawer-search">
+                <Search aria-hidden="true" size={16} />
+                <label className="visually-hidden" htmlFor="drawer-option-search">
+                  {t('searchOptions')}
+                </label>
+                <input
+                  ref={drawerSearch}
+                  id="drawer-option-search"
+                  type="search"
+                  placeholder={t('searchOptions')}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="icon drawer-close"
+                aria-label={t('closeMenu')}
+                onClick={() => {
+                  setDrawerOpen(false)
+                  menuButton.current?.focus()
+                }}
+              >
+                <X aria-hidden="true" size={18} />
+              </button>
+            </div>
+          )}
           {shown.length === 0 && (
             <p className="nothing" role="status">
               {t('noOptionsFound')}

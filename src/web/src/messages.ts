@@ -1,341 +1,78 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+import { createContext, createElement, type ReactNode, useContext, useEffect, useState } from 'react'
 import type { FieldDescription, FieldError } from './api'
+import { en } from './locales/en'
+import { es, type MessageKey } from './locales/es'
 
-// ponytail: every sentence the interface says lives here, in one language.
-// Change c0-4-1 turns this table into real translations.
-const messages = {
-  appName: 'OSME',
-  loading: 'Cargando…',
-  loadFailed: 'No se pudo hablar con el servidor. Revisa que esté encendido e inténtalo de nuevo.',
-  retry: 'Reintentar',
-  notFound: 'No se encontró lo que buscas.',
-  forbidden: 'Tu cuenta no tiene permiso para esto.',
-  noDocuments: 'Todavía no hay ningún módulo instalado.',
-  empty: 'Todavía no hay ninguno.',
-  createFirst: 'Crear el primero',
-  create: 'Nuevo',
-  newTitle: 'Nuevo: {label}',
-  save: 'Guardar',
-  saving: 'Guardando…',
-  valuesLoading: 'Cargando valores…',
-  cancel: 'Cancelar',
-  backToList: 'Volver a la lista',
-  noOption: 'Sin elegir',
-  saveFailed: 'No se pudo guardar. Inténtalo de nuevo.',
-  saveRejected: 'Hay datos por corregir.',
-  open: 'Abrir',
-  yes: 'Sí',
-  no: 'No',
+export type { MessageKey }
+export type Language = 'es' | 'en'
+export const STORAGE_KEY = 'osme.language'
 
-  // A catalog and what points at it (change 0-3-2, decisions 16.24 and 19)
-  catalogs: 'Catálogos',
-  order: 'Orden',
-  moveUp: 'Subir',
-  moveDown: 'Bajar',
-  moveUpOf: 'Subir {name}',
-  moveDownOf: 'Bajar {name}',
-  movedUp: '{name} subió al lugar {n}.',
-  movedDown: '{name} bajó al lugar {n}.',
-  deactivateValue: 'Desactivar',
-  reactivateValue: 'Reactivar',
-  makeDefault: 'Marcar como predeterminado',
-  deactivated: '{name} se desactivó.',
-  reactivated: '{name} se reactivó.',
-  madeDefault: '{name} es ahora el predeterminado.',
-  inactive: 'Inactivo',
-  isDefault: 'Predeterminado',
-  inactiveOption: '{name} (inactivo)',
-  valuesFailed: 'No se pudieron cargar los valores.',
-  'refusal.is_default': 'Para desactivarlo, marca antes otro valor como predeterminado.',
-  'refusal.inactive': 'Un valor desactivado no puede ser el predeterminado. Reactívalo antes.',
+const dictionaries = { es, en } as const
 
-  // A record: what can be done with it, and its history
-  editTitle: 'Editar: {label}',
-  take: 'Tomar',
-  assign: 'Asignar',
-  unassigned: 'Sin asignar',
-  changedElsewhere: 'Otra persona cambió este registro mientras lo tenías abierto. Nada se guardó; recarga para ver cómo quedó.',
-  changedElsewhereTyping: 'Otra persona cambió este registro mientras lo editabas. Nada se guardó y lo que escribiste sigue aquí; al recargar verás cómo quedó y se pierde lo escrito.',
-  reload: 'Recargar',
-  finalState: 'Este registro ya no admite cambios.',
-  history: 'Historial',
-  'history.create': 'Alta',
-  'history.update': 'Edición',
-  'history.change': '{label}: {old} → {new}',
-  'history.set': '{label}: {new}',
-  'history.comment': 'Comentario',
-  'history.attach': 'Adjunto',
-  'history.detach': 'Adjunto quitado',
-  historyLimit: 'Se muestran los {n} movimientos más recientes. Los anteriores están en la Bitácora.',
-  changeOf: '{label}: {value}',
-  nothing: '—',
+export function detectLanguage(languages?: readonly string[]): Language {
+  const list = languages ?? (typeof navigator !== 'undefined' ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : [])
+  for (const tag of list) {
+    const primary = tag?.trim().split(/[-_]/)[0]?.toLowerCase()
+    if (primary === 'es' || primary === 'en') return primary
+  }
+  return 'es'
+}
 
-  // The conversation of a record: comments and files (change 0-3-3, decisions 20 and 23)
-  conversation: 'Conversación',
-  commentBody: 'Comentario',
-  comment: 'Comentar',
-  commenting: 'Comentando…',
-  internalNote: 'Nota interna',
-  commentPublished: 'Comentario publicado.',
-  commentFailed: 'No se pudo publicar. Inténtalo de nuevo.',
-  commentsLimit: 'Se muestran los {n} comentarios más recientes.',
-  attachments: 'Adjuntos',
-  attach: 'Adjuntar',
-  remove: 'Quitar',
-  removeOf: 'Quitar {name}',
-  downloadOf: 'Descargar {name}',
-  noAttachments: 'Todavía no hay adjuntos.',
-  uploading: 'Subiendo {name}…',
-  attached: 'Archivo adjuntado: {name}.',
-  attachFailed: 'No se pudo subir. Inténtalo de nuevo.',
-  attachmentRemoved: 'Adjunto quitado',
-  attachmentRemovedSaid: 'Adjunto quitado.',
-  removeFailed: 'No se pudo quitar. Inténtalo de nuevo.',
-  fileSize: '{n} {unit}',
+export function getLanguage(): Language {
+  try {
+    const stored = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null
+    if (stored === 'es' || stored === 'en') return stored
+  } catch {
+    // Storage may be unavailable; fall back to browser detection.
+  }
+  return detectLanguage()
+}
 
-  // Change log
-  changeLog: 'Bitácora',
-  changeLogLead: 'Quién cambió qué y cuándo, en todos los documentos.',
-  exportCsv: 'Exportar CSV',
-  exportXlsx: 'Exportar Excel',
-  filterDocument: 'Documento',
-  allDocuments: 'Todos',
-  filterFrom: 'Desde',
-  filterTo: 'Hasta',
-  'log.date': 'Fecha',
-  'log.account': 'Cuenta',
-  'log.document': 'Documento',
-  'log.record': 'Registro',
-  'log.action': 'Acción',
-  'log.changes': 'Cambios',
-  changeLogEmpty: 'No hay cambios que mostrar.',
-  changeLogLimit: 'Se muestran los {n} cambios más recientes. Para ver más, filtra o exporta.',
+let currentLanguage: Language = getLanguage()
+if (typeof document !== 'undefined') document.documentElement.lang = currentLanguage
 
-  // Frame
-  mainNavigation: 'Secciones',
-  breadcrumbs: 'Migas de pan',
-  coreGroup: 'Acceso',
-  users: 'Usuarios',
-  roles: 'Roles',
-  accessSettings: 'Ajustes de acceso',
-  searchOptions: 'Buscar opción',
-  noOptionsFound: 'Ninguna opción coincide.',
-  hideSidebar: 'Ocultar el menú',
-  showSidebar: 'Mostrar el menú',
-  accountMenu: 'Cuenta',
-  signOut: 'Salir',
-  encrypted: 'Conexión cifrada',
-  noRoles: 'Tu cuenta no tiene nada asignado. Habla con tu administrador.',
+export function setLanguage(lang: Language) {
+  currentLanguage = lang
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_KEY, lang)
+  } catch {
+    // Ignore storage errors.
+  }
+  if (typeof document !== 'undefined') document.documentElement.lang = lang
+}
 
-  // Before a session: the half that carries the brand
-  doorModule: 'TI interno',
-  doorModuleLogo: 'OSME IT Desk',
-  doorCompany: 'Empresa',
-  doorLicence: 'OSME · LGPL-3.0-or-later',
+interface LanguageContextValue {
+  language: Language
+  changeLanguage: (lang: Language) => void
+}
 
-  // Sign in
-  signInTitle: 'Entrar',
-  signInWelcome: 'Mesa de ayuda de TI interno. Entra con tu usuario para ver y registrar tickets.',
-  showPassword: 'Mostrar contraseña',
-  username: 'Usuario',
-  password: 'Contraseña',
-  signIn: 'Entrar',
-  signingIn: 'Entrando…',
-  forgotPassword: '¿Olvidaste tu contraseña? Pide una temporal a quien administra los usuarios.',
-  rememberUsername: 'Recordar mi usuario',
-  invalidCredentials: 'El usuario o la contraseña no son correctos.',
-  tooManyAttempts: 'Demasiados intentos. Espera un minuto y vuelve a intentarlo.',
+const LanguageContext = createContext<LanguageContextValue>({
+  language: currentLanguage,
+  changeLanguage: (lang) => setLanguage(lang),
+})
 
-  // Initial setup
-  setupEyebrow: 'Primer arranque',
-  setupHeadline: 'Pon en marcha tu instalación',
-  setupOnce: 'Se hace una sola vez en esta instalación.',
-  'setupStep.company': 'Empresa',
-  'setupStep.account': 'Tu cuenta',
-  'setupStep.access': 'Acceso',
-  'setupStep.done': 'Hecho',
-  'setupTitle.company': '¿Cómo se llama tu empresa?',
-  'setupLead.company': 'Es el nombre que verán todos al entrar.',
-  'setupTitle.account': '¿Quién administra?',
-  'setupLead.account': 'Tus datos: serás la primera persona con acceso.',
-  'setupTitle.access': 'Elige cómo vas a entrar',
-  'setupLead.access': 'Tu usuario y tu contraseña de administrador.',
-  'setupTitle.review': 'Revisa antes de crear',
-  'setupLead.review': 'Nada se crea hasta que confirmes.',
-  companyName: 'Nombre de la empresa',
-  personName: 'Nombre',
-  fullName: 'Nombre completo',
-  firstSurname: 'Apellido paterno',
-  secondSurname: 'Apellido materno',
-  optional: 'opcional',
-  repeatPassword: 'Repetir contraseña',
-  setupSubmit: 'Crear empresa y entrar',
-  setupSubmitting: 'Creando…',
-  usernameRule: 'De 3 a 50 caracteres: letras sin acento, números, punto, guion y guion bajo.',
+export function LanguageProvider({ children }: { children: ReactNode }) {
+  const [language, setLangState] = useState<Language>(getLanguage)
 
-  // Password
-  passwordTitle: 'Cambiar contraseña',
-  temporaryPassword: 'Tu contraseña es temporal. Cámbiala para continuar.',
-  currentPassword: 'Contraseña actual',
-  newPassword: 'Contraseña nueva',
-  repeatNewPassword: 'Repetir contraseña nueva',
-  changePassword: 'Cambiar contraseña',
-  changingPassword: 'Cambiando…',
-  passwordChanged: 'La contraseña se cambió. Las sesiones en otros equipos se cerraron.',
-  'rule.length': 'De 8 a 128 caracteres',
-  'rule.uppercase': 'Una mayúscula',
-  'rule.lowercase': 'Una minúscula',
-  'rule.digit': 'Un número',
-  'rule.symbol': 'Un símbolo',
-  ruleBroken: 'Falta: ',
-  ruleKept: 'Cumple: ',
-  passwordsMatch: 'Coincide con la contraseña.',
+  useEffect(() => {
+    currentLanguage = language
+    document.documentElement.lang = language
+  }, [language])
 
-  // Users
-  newUser: 'Nuevo usuario',
-  userRoles: 'Roles',
-  state: 'Estado',
-  'state.active': 'Activa',
-  'state.locked': 'Bloqueada',
-  'state.temporary': 'Temporal',
-  'state.inactive': 'Inactiva',
-  withoutRoles: 'Sin roles',
-  actions: 'Acciones',
-  edit: 'Editar',
-  editOf: 'Editar a {name}',
-  more: 'Más',
-  moreOf: 'Más acciones de {name}',
-  yourAccount: 'Tu cuenta',
-  confirmDeactivateShort: '¿Desactivar?',
-  rolesSum: 'Lo que puede hacer es la suma de sus roles.',
-  mayHaveNoRoles: 'Puede quedar sin roles: entrará y verá un aviso de que no tiene nada asignado.',
-  saveRoles: 'Guardar roles',
-  access: 'Acceso',
-  unlock: 'Desbloquear',
-  unlockEffect: 'Se desbloquea sola en 15 minutos, o antes desde aquí.',
-  setTemporary: 'Poner contraseña temporal',
-  setTemporaryEffect: 'Cierra sus sesiones; al entrar tendrá que cambiarla.',
-  temporaryPasswordLabel: 'Contraseña temporal',
-  deactivate: 'Desactivar cuenta',
-  deactivateEffect: 'Pierde el acceso de inmediato. Conserva sus roles y lo que creó.',
-  reactivate: 'Reactivar cuenta',
-  reactivateEffect: 'Vuelve a poder entrar con sus mismos roles y su misma contraseña.',
-  confirmDeactivate: '¿Desactivar la cuenta de {name}?',
-  confirm: 'Sí, desactivar',
-  ownAccount: 'Es tu propia cuenta: no puedes cambiarla desde aquí. Tu contraseña se cambia desde tu nombre, arriba.',
-  systemAccount: 'Cuenta de sistema',
-  done: 'Hecho.',
+  const changeLanguage = (next: Language) => {
+    setLanguage(next)
+    setLangState(next)
+  }
 
-  // New user, by steps
-  steps: 'Pasos',
-  stepOf: 'Paso {n} de {total}',
-  'step.data': 'Datos',
-  'step.roles': 'Roles',
-  'step.password': 'Contraseña temporal',
-  'step.review': 'Revisar',
-  next: 'Siguiente',
-  previous: 'Anterior',
-  createAccount: 'Crear cuenta',
-  creatingAccount: 'Creando…',
-  temporaryNote: 'Se la dictas tú; al entrar por primera vez tendrá que cambiarla.',
-  accountCreated: 'Cuenta creada',
-  accountCreatedLead: 'Díctale a {name} su usuario, {username}, y la contraseña temporal. Al entrar se le pedirá cambiarla.',
-  createAnother: 'Crear otra cuenta',
+  return createElement(LanguageContext.Provider, { value: { language, changeLanguage } }, children)
+}
 
-  // Roles
-  newRole: 'Nuevo rol',
-  roleName: 'Nombre',
-  origin: 'Origen',
-  'origin.system': 'Del sistema',
-  'origin.factory': 'De fábrica',
-  'origin.own': 'Propio',
-  grants: 'Concede',
-  grantsEverything: 'Todo',
-  grantsNothing: 'Nada',
-  'roleState.active': 'Activo',
-  'roleState.inactive': 'Inactivo',
-  'role.core.administrator': 'Administrador',
-  systemRole: 'El rol de administrador concede todo y no se puede editar, renombrar ni desactivar.',
-  permissions: 'Permisos',
-  see: 'Ver',
-  'see.none': 'No',
-  'see.own': 'Solo los propios',
-  'see.all': 'Todos',
-  createPermission: 'Dar de alta',
-  createNeedsSee: 'Dar de alta exige poder ver, al menos los propios.',
-  updatePermission: 'Modificar',
-  updateNeedsSee: 'Modificar exige poder ver, al menos los propios.',
-  historyPermission: 'Ver historial',
-  historyNeedsSee: 'Ver el historial exige poder ver, al menos los propios.',
-  commentPermission: 'Comentar',
-  commentNeedsSee: 'Comentar exige poder ver, al menos los propios.',
-  'view.core.users': 'Usuarios',
-  'view.core.roles': 'Roles',
-  'view.core.access_settings': 'Ajustes de acceso',
-  'view.core.change_log': 'Bitácora',
-  'view.core.change_log_export': 'Exportar bitácora',
-  usersViewWarning: 'Quien tiene esta vista puede nombrar administradores.',
-  changeLogViewWarning: 'Quien tiene esta vista ve los cambios de todos los documentos, pueda leerlos o no.',
-  exportNeedsView: 'Exportar exige tener la vista Bitácora.',
-  deactivateRole: 'Desactivar rol',
-  deactivateRoleEffect: 'No se borra: deja de conceder permisos y conserva sus asignaciones.',
-  reactivateRole: 'Reactivar rol',
-  reactivateRoleEffect: 'Vuelve a conceder sus permisos a las mismas cuentas.',
-
-  // Access settings
-  allowMultipleSessions: 'Permitir varias sesiones a la vez',
-  allowMultipleSessionsEffect:
-    'Si lo desactivas, entrar en un equipo cierra las demás sesiones de esa cuenta. Vale para todas las cuentas y aplica en la siguiente entrada, sin reiniciar.',
-  settingsSaved: 'Ajuste guardado.',
-
-  // Rejections
-  'error.required': 'Este dato es obligatorio.',
-  'error.too_long': 'Máximo {maxLength} caracteres.',
-  'error.too_long.bare': 'Es demasiado largo.',
-  'error.too_short': 'Es demasiado corto.',
-  'error.invalid_format': 'Tiene caracteres que no se permiten.',
-  'error.taken': 'Ya existe; elige otro.',
-  'error.reserved': 'Está reservado; elige otro.',
-  'error.invalid_option': 'Elige una de estas: {options}.',
-  /** A rejection said in the notice of the form, of a field that has no control to say it under. */
-  errorOfField: '{label}: {reason}',
-  'error.unknown_field': 'El servidor no reconoce el dato «{field}».',
-  'error.invalid_type': 'El valor no tiene la forma esperada.',
-  'error.wrong_password': 'La contraseña actual no es correcta.',
-  'error.same_as_current': 'La contraseña nueva debe ser distinta de la actual.',
-  'error.mismatch': 'No coincide con la contraseña.',
-  'error.password_rules': 'No cumple las reglas marcadas.',
-  'error.unknown_role': 'Uno de los roles ya no existe o está desactivado. Vuelve a cargar la pantalla.',
-  'error.unknown_permission': 'Uno de los permisos ya no existe. Vuelve a cargar la pantalla.',
-  'error.create_without_read': 'Dar de alta exige poder ver, al menos los propios.',
-  'error.update_without_read': 'Modificar exige poder ver, al menos los propios.',
-  'error.history_without_read': 'Ver el historial exige poder ver, al menos los propios.',
-  'error.comment_without_read': 'Comentar exige poder ver, al menos los propios.',
-  'error.export_without_view': 'Exportar la bitácora exige tener la vista Bitácora.',
-  'error.invalid_transition': 'Desde su estado solo se puede pasar a: {options}.',
-  'error.invalid_transition.none': 'Desde su estado no se puede pasar a ningún otro.',
-  'error.invalid_account': 'Esa cuenta no se puede elegir aquí.',
-  'error.invalid_scope': 'El alcance elegido no es válido.',
-  'error.file_too_large': 'El archivo pasa de 10 MB.',
-  'error.file_type_not_allowed': 'Ese tipo de archivo no se permite. Se aceptan: jpg, jpeg, png, gif, webp, pdf, txt, csv, log, docx, xlsx y zip.',
-  'error.file_content_mismatch': 'El contenido no corresponde al tipo del archivo.',
-  'error.file_empty': 'El archivo está vacío.',
-  'error.file_name_invalid': 'El nombre del archivo no es válido: hasta 255 caracteres y sin carpetas.',
-  'error.too_many_attachments.record': 'Este registro ya tiene todos los adjuntos que admite.',
-  'error.too_many_attachments.comment': 'Un comentario admite hasta 5 adjuntos.',
-  'error.invalid_attachment': 'Uno de los archivos ya no está disponible. Quítalo y vuelve a adjuntarlo.',
-  'error.empty_comment': 'Escribe un comentario o adjunta un archivo.',
-  'error.uploads_running': 'Espera a que terminen de subir los archivos.',
-  'error.name_taken': 'Ya existe un valor con ese nombre.',
-  'error.inactive': 'Ese valor está desactivado. Elige otro.',
-  'error.not_found_reference': 'Ese valor no existe en el catálogo.',
-  'error.other': 'El valor no es válido.',
-} as const
-
-export type MessageKey = keyof typeof messages
+export const useLanguage = () => useContext(LanguageContext)
 
 export function t(key: MessageKey, values: Record<string, string | number> = {}): string {
-  return messages[key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ''))
+  const dict = dictionaries[currentLanguage]
+  return dict[key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ''))
 }
 
 /** How an account is called: by the name of its person, or as the system account, which has none. */
@@ -344,20 +81,21 @@ export const nameOf = (account: { name: string | null }): string => account.name
 /** The text of a key the server names (a role, a view), or the name itself when there is none. */
 export function named(prefix: 'role' | 'view', name: string): string {
   const key = `${prefix}.${name}`
-  return key in messages ? t(key as MessageKey) : name
+  const dict = dictionaries[currentLanguage]
+  return key in dict ? t(key as MessageKey) : name
 }
 
 /** Words a rejection code from the server for the person filling the form. */
 export function describeError(error: FieldError, field?: FieldDescription): string {
+  const dict = dictionaries[currentLanguage]
   const bare = `error.${error.code}.bare`
   const none = `error.${error.code}.none`
-  // A list that came empty has its own sentence, where there is one.
   const key =
-    error.options?.length === 0 && none in messages ? none : error.maxLength == null && bare in messages ? bare : `error.${error.code}`
+    error.options?.length === 0 && none in dict ? none : error.maxLength == null && bare in dict ? bare : `error.${error.code}`
   const labels = (error.options ?? []).map(
     (value) => field?.options?.find((option) => option.value === value)?.label ?? value,
   )
-  return t(key in messages ? (key as MessageKey) : 'error.other', {
+  return t(key in dict ? (key as MessageKey) : 'error.other', {
     field: error.field,
     maxLength: error.maxLength ?? '',
     options: labels.join(', '),

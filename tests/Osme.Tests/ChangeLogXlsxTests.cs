@@ -95,7 +95,8 @@ public class ChangeLogXlsxTests
         Assert.Equal("Bitácora de cambios", rows[0].First(text => text.Length > 0));
         Assert.Contains(rows.Take(4), row => row.Any(text => text.Contains("Job")));
         var header = rows.FindIndex(row => row.Contains("Campo"));
-        Assert.Equal(["Fecha (UTC)", "Cuenta", "Documento", "Registro", "Acción", "Campo", "Antes", "Después"], rows[header]);
+        Assert.StartsWith("Fecha (", rows[header][0]);
+        Assert.Equal(["Cuenta", "Documento", "Registro", "Acción", "Campo", "Antes", "Después"], rows[header][1..]);
         Assert.Equal(["Ana Admin", "Job", id, "Edición", "Title", "Revisión del <servidor> & \"línea\" 2", "Año nuevo"], rows[header + 1][1..]);
         Assert.Equal(["Ana Admin", "Job", id, "Alta", "Title", "", "Revisión del <servidor> & \"línea\" 2"], rows[header + 2][1..]);
         Assert.Equal(header + 3, rows.Count);

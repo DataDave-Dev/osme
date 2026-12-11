@@ -227,7 +227,7 @@ public class ChangeLogApiTests
         Assert.Equal(3 + FactoryValues * 2, lines.Length);
         Assert.EndsWith($",\"Ana Admin\",\"Job\",\"{id}\",\"Edición\",\"Title\",\"Revisión del \"\"servidor\"\", línea 2\",\"Año nuevo\"", lines[1]);
         Assert.EndsWith($",\"Ana Admin\",\"Job\",\"{id}\",\"Alta\",\"Title\",\"\",\"Revisión del \"\"servidor\"\", línea 2\"", lines[2]);
-        Assert.Matches("^\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z\",", lines[1]);
+        Assert.Matches("^\"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]\\d{2}:\\d{2})\",", lines[1]);
     }
 
     [Theory]

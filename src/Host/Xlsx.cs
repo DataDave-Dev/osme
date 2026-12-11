@@ -169,7 +169,7 @@ public static class Xlsx
             {
                 var value = column < row.Count ? row[column] : null;
                 text.Append(value is DateTimeOffset instant
-                    ? Invariant($"""<c r="{Letter(column)}{number}" s="{(isZebra ? DateZebra : Date)}"><v>{(instant.UtcDateTime - Epoch).TotalDays:R}</v></c>""")
+                    ? Invariant($"""<c r="{Letter(column)}{number}" s="{(isZebra ? DateZebra : Date)}"><v>{(instant.DateTime - Epoch).TotalDays:R}</v></c>""")
                     : Cell(column, number, value?.ToString(), isZebra ? TextZebra : Text));
             }
             text.Append("</row>");

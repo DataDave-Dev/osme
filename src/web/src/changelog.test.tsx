@@ -63,8 +63,10 @@ test('the filters ask the server for one document and for a range of whole days'
   const to = encodeURIComponent(new Date(2026, 10, 29).toISOString())
   await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`${LOG}?document=sample.request&from=${from}&to=${to}`))
   expect(within(screen.getByRole('combobox', { name: 'Documento' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Todos', 'Thing', 'Request'])
-  expect(screen.getByRole('link', { name: 'Exportar CSV' })).toHaveAttribute('href', `${LOG}/export?document=sample.request&from=${from}&to=${to}`)
-  expect(screen.getByRole('link', { name: 'Exportar Excel' })).toHaveAttribute('href', `${LOG}/export.xlsx?document=sample.request&from=${from}&to=${to}`)
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const extra = `lang=es${tz ? `&tz=${encodeURIComponent(tz)}` : ''}`
+  expect(screen.getByRole('link', { name: 'Exportar CSV' })).toHaveAttribute('href', `${LOG}/export?document=sample.request&from=${from}&to=${to}&${extra}`)
+  expect(screen.getByRole('link', { name: 'Exportar Excel' })).toHaveAttribute('href', `${LOG}/export.xlsx?document=sample.request&from=${from}&to=${to}&${extra}`)
 })
 
 test('exporting is offered only to whoever has that permission', async () => {
@@ -79,10 +81,12 @@ test('with the permission the export is a link to the file of what the filters s
   open()
 
   await screen.findAllByRole('row')
-  expect(screen.getByRole('link', { name: 'Exportar CSV' })).toHaveAttribute('href', `${LOG}/export`)
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const extra = `lang=es${tz ? `&tz=${encodeURIComponent(tz)}` : ''}`
+  expect(screen.getByRole('link', { name: 'Exportar CSV' })).toHaveAttribute('href', `${LOG}/export?${extra}`)
   expect(screen.getByRole('link', { name: 'Exportar CSV' })).toHaveAttribute('download')
   // The formatted workbook is the main one; the plain file stays for whoever feeds it to another tool.
-  expect(screen.getByRole('link', { name: 'Exportar Excel' })).toHaveAttribute('href', `${LOG}/export.xlsx`)
+  expect(screen.getByRole('link', { name: 'Exportar Excel' })).toHaveAttribute('href', `${LOG}/export.xlsx?${extra}`)
   expect(screen.getByRole('link', { name: 'Exportar Excel' })).toHaveAttribute('download')
   expect(screen.getByRole('link', { name: 'Exportar Excel' })).toHaveClass('primary')
 })

@@ -11,5 +11,8 @@
     <None Include="$(RepoRoot)brand/itdesk/osme-it-desk-logo.svg" Link="logo.svg" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(RepoRoot)brand/itdesk/osme-it-desk-logo-dark.svg" Link="logo-dark.svg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="locales/*.json" />
+  </ItemGroup>
   <Import Project="$(RepoRoot)build/Package.targets" />
 </Project>

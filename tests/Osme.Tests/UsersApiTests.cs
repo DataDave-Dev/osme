@@ -31,7 +31,7 @@ public class UsersApiTests
 
         public async Task<string> RoleIdAsync(string name) =>
             (await ApiTests.Send(Administrator, HttpMethod.Get, Roles)).Body.GetProperty("data").EnumerateArray()
-                .Single(r => r.GetProperty("name").GetString() == name).GetProperty("id").GetString()!;
+                .Single(r => r.GetProperty("name").GetString() == (name == "core.administrator" ? "Administrador" : name)).GetProperty("id").GetString()!;
 
         /// <summary>Creates an account through the API, as the administrator, and returns it.</summary>
         public async Task<JsonElement> CreateAsync(string username, params string[] roleNames)
@@ -369,7 +369,7 @@ public class UsersApiTests
         var offered = await ApiTests.Send(keeper, HttpMethod.Get, $"{Users}/roles");
 
         Assert.Equal(HttpStatusCode.OK, offered.Status);
-        Assert.Equal(["core.administrator", "Técnico de sistemas", "User keeper"],
+        Assert.Equal(["Administrador", "Técnico de sistemas", "User keeper"],
             offered.Body.GetProperty("data").EnumerateArray().Select(r => r.GetProperty("name").GetString()));
         Assert.Equal(["id", "name"], offered.Body.GetProperty("data")[0].EnumerateObject().Select(p => p.Name));
         Assert.DoesNotContain("permission", offered.Body.GetRawText());
@@ -561,7 +561,7 @@ public class UsersApiTests
         Assert.Equal((true, JsonValueKind.Null, true, false, false), (
             system.GetProperty("isSystem").GetBoolean(), system.GetProperty("name").ValueKind, system.GetProperty("isActive").GetBoolean(),
             system.GetProperty("mustChangePassword").GetBoolean(), system.GetProperty("isLocked").GetBoolean()));
-        Assert.Equal(["core.administrator"], RolesOf(system));
+        Assert.Equal(["Administrador"], RolesOf(system));
         Assert.False((await server.UserAsync("admin")).GetProperty("isSystem").GetBoolean());
     }
 
@@ -786,7 +786,7 @@ public class UsersApiTests
         await ApiTests.Send(server.Administrator, Patch, $"{Users}/{id}", new { is_active = false });
         await ApiTests.Send(server.Administrator, Patch, $"{Users}/{id}", new { is_active = true });
         await ApiTests.Send(server.Administrator, HttpMethod.Post, Roles, new { name = "Watcher", permissions = Array.Empty<object>() });
-        await ApiTests.Send(server.Administrator, Patch, $"{Roles}/{await server.RoleIdAsync("Solicitante")}", new { name = "Requester" });
+        await ApiTests.Send(server.Administrator, Patch, $"{Roles}/{await server.RoleIdAsync("Solicitante")}", new { name = "TicketRequester" });
         await ApiTests.Send(server.Administrator, Patch, Settings, new { allow_multiple_sessions = false });
         await ApiTests.Send(server.Administrator, HttpMethod.Delete, Session);
 
@@ -804,7 +804,7 @@ public class UsersApiTests
         Assert.Contains("Information: Access: admin deactivated account mlopez", log);
         Assert.Contains("Information: Access: admin reactivated account mlopez", log);
         Assert.Contains("Information: Access: admin created role 'Watcher'", log);
-        Assert.Contains("Information: Access: admin changed role 'Requester'", log);
+        Assert.Contains("Information: Access: admin changed role 'TicketRequester'", log);
         Assert.Contains("Information: Access: admin set allow_multiple_sessions to false", log);
         Assert.Contains("Information: Access: signed out admin", log);
 

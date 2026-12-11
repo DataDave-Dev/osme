@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
 using Osme.Core.Access;
+using Osme.Core.Packages;
 
 namespace Osme.Core.Documents;
 
@@ -67,6 +68,44 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
 
     // What this store has been told about: a record that points at a catalog shows the tone its catalog declares.
     private readonly ConcurrentDictionary<string, DocumentDescription> _known = new();
+    private IReadOnlyDictionary<string, PackageTranslations> _translations = new Dictionary<string, PackageTranslations>();
+
+    public void SetTranslations(IEnumerable<LoadedPackage> packages) =>
+        _translations = packages.ToDictionary(p => p.Manifest.Name, p => p.EffectiveTranslations, StringComparer.Ordinal);
+
+    private string TranslateOrigin(string? origin, bool isRenamed, string storedName, string lang)
+    {
+        if (isRenamed || string.IsNullOrEmpty(origin)) return storedName;
+        var parts = origin.Split('.', 3);
+        if (parts.Length != 3 || !_translations.TryGetValue(parts[0], out var tr)) return storedName;
+        return tr.Get(lang, $"docs.{parts[1]}.values.{parts[2]}", storedName);
+    }
+
+    private bool MatchesAnyFactoryTranslation(string? origin, string candidate)
+    {
+        if (string.IsNullOrEmpty(origin)) return false;
+        var parts = origin.Split('.', 3);
+        if (parts.Length != 3 || !_translations.TryGetValue(parts[0], out var tr)) return false;
+        var key = $"docs.{parts[1]}.values.{parts[2]}";
+        return tr.AllTranslationsOf(key).Any(t => string.Equals(t, candidate, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task<bool> HasFactoryNameConflictAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription catalog, string name, Guid? excludeId, CancellationToken cancel)
+    {
+        await using var cmd = new NpgsqlCommand(
+            $"SELECT {DocumentModelBuilder.Origin} FROM {Table(catalog)} "
+            + $"WHERE {DocumentModelBuilder.Origin} IS NOT NULL AND NOT {DocumentModelBuilder.IsRenamed}"
+            + (excludeId is null ? "" : " AND id <> $1"),
+            connection, transaction);
+        if (excludeId is { } id) cmd.Parameters.AddWithValue(id);
+        await using var reader = await cmd.ExecuteReaderAsync(cancel);
+        while (await reader.ReadAsync(cancel))
+        {
+            if (MatchesAnyFactoryTranslation(reader.GetString(0), name)) return true;
+        }
+        return false;
+    }
 
     public Task EnsureStructureAsync(DocumentDescription document, CancellationToken cancel = default) =>
         EnsureStructureAsync([document], null, cancel);
@@ -215,7 +254,7 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
     /// </summary>
     public async Task<Dictionary<string, object?>> InsertAsync(
         DocumentDescription document, IReadOnlyDictionary<string, string?> values, Author? author = null,
-        CancellationToken cancel = default)
+        CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         var fields = Declared(document).ToList();
         var now = _clock.GetUtcNow();
@@ -223,7 +262,15 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
 
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
         await using var transaction = await connection.BeginTransactionAsync(cancel);
-        if (document.IsCatalog) await TakeCatalogAsync(connection, transaction, document, cancel);
+        if (document.IsCatalog)
+        {
+            await TakeCatalogAsync(connection, transaction, document, cancel);
+            if (values.TryGetValue(DocumentModelBuilder.Name, out var newName) && newName is not null
+                && await HasFactoryNameConflictAsync(connection, transaction, document, newName, null, cancel))
+            {
+                throw new DocumentRejectedException([new FieldError(DocumentModelBuilder.Name, DocumentValidator.NameTaken)]);
+            }
+        }
 
         // What a reference ends up pointing at: what was sent, or the default of its catalog.
         var stored = new Dictionary<string, string?>(values);
@@ -261,7 +308,7 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
             .Select(f => new FieldChange(f.Name, null, stored[f.Name]))];
         await ChangeLog.AppendAsync(connection, transaction, document, id, ChangeLog.Create, born, author, now, cancel);
 
-        var record = await ReadOneAsync(connection, transaction, document, id, cancel);
+        var record = await ReadOneAsync(connection, transaction, document, id, cancel, lang);
         await transaction.CommitAsync(cancel);
         return record;
     }
@@ -275,7 +322,7 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
     /// </summary>
     public async Task<UpdateOutcome> UpdateAsync(
         DocumentDescription document, Guid id, int version, DecideChanges decide, Guid? onlyCreatedBy = null,
-        Author? author = null, CancellationToken cancel = default)
+        Author? author = null, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         var fields = Declared(document).ToList();
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
@@ -284,8 +331,12 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
         if (document.IsCatalog) await TakeCatalogAsync(connection, transaction, document, cancel);
 
         var current = new Dictionary<string, string?>();
+        string? currentOrigin = null;
+        var currentIsRenamed = false;
         await using (var find = new NpgsqlCommand(
-            $"SELECT version{string.Concat(fields.Select(f => ", " + Quote(f.Name)))} FROM {Table(document)} "
+            $"SELECT version{string.Concat(fields.Select(f => ", " + Quote(f.Name)))}"
+            + (document.IsCatalog ? $", {DocumentModelBuilder.Origin}, {DocumentModelBuilder.IsRenamed}" : "")
+            + $" FROM {Table(document)} "
             + $"WHERE id = $1{(onlyCreatedBy is null ? "" : " AND created_by = $2")} FOR UPDATE", connection, transaction))
         {
             find.Parameters.AddWithValue(id);
@@ -295,6 +346,11 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
             if (reader.GetInt32(0) != version) return new UpdateOutcome(UpdateStatus.Conflict);
             for (var i = 0; i < fields.Count; i++)
                 current[fields[i].Name] = reader.IsDBNull(i + 1) ? null : reader.GetValue(i + 1).ToString();
+            if (document.IsCatalog)
+            {
+                currentOrigin = reader.IsDBNull(fields.Count + 1) ? null : reader.GetString(fields.Count + 1);
+                currentIsRenamed = reader.GetBoolean(fields.Count + 2);
+            }
         }
 
         var permission = PermissionCatalog.UpdateOf(document);
@@ -304,6 +360,12 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
         // A reference that changes ends up at an active value, or at the default of its catalog
         // when it is required and comes empty. What the record already pointed at is not looked at again.
         var decided = new Dictionary<string, string?>(sent);
+        if (document.IsCatalog && !currentIsRenamed && currentOrigin is not null
+            && decided.TryGetValue(DocumentModelBuilder.Name, out var sentName) && sentName is not null
+            && (sentName == current[DocumentModelBuilder.Name] || MatchesAnyFactoryTranslation(currentOrigin, sentName)))
+        {
+            decided[DocumentModelBuilder.Name] = current[DocumentModelBuilder.Name];
+        }
         var errors = new List<FieldError>();
         foreach (var field in References(document).OrderBy(f => sent.GetValueOrDefault(f.Name) is not null))
             if (decided.TryGetValue(field.Name, out var pointed) && pointed != current[field.Name])
@@ -313,6 +375,13 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
         var changed = fields.Where(f => decided.TryGetValue(f.Name, out var value) && value != current[f.Name]).ToList();
         if (changed.Count > 0)
         {
+            if (document.IsCatalog && changed.Any(f => f.Name == DocumentModelBuilder.Name)
+                && decided[DocumentModelBuilder.Name] is { } updatedName
+                && await HasFactoryNameConflictAsync(connection, transaction, document, updatedName, id, cancel))
+            {
+                return new UpdateOutcome(
+                    UpdateStatus.Refused, Errors: [new FieldError(DocumentModelBuilder.Name, DocumentValidator.NameTaken)]);
+            }
             var assignments = string.Concat(changed.Select((f, i) => $", {Quote(f.Name)} = ${i + 4}"));
             // A factory value whose name the customer changes is from then on a text of the customer (decision 0022, point 10).
             if (document.IsCatalog && changed.Any(f => f.Name == DocumentModelBuilder.Name))
@@ -340,17 +409,18 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
             await ChangeLog.AppendAsync(connection, transaction, document, id, ChangeLog.Update, changes, author, now, cancel);
         }
 
-        var record = await ReadOneAsync(connection, transaction, document, id, cancel);
+        var record = await ReadOneAsync(connection, transaction, document, id, cancel, lang);
         await transaction.CommitAsync(cancel);
         return new UpdateOutcome(UpdateStatus.Done, record);
     }
 
     private async Task<Dictionary<string, object?>> ReadOneAsync(
-        NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription document, Guid id, CancellationToken cancel)
+        NpgsqlConnection connection, NpgsqlTransaction transaction, DocumentDescription document, Guid id, CancellationToken cancel,
+        string lang = PackageTranslations.Spanish)
     {
         await using var read = new NpgsqlCommand($"{Select(document)} WHERE id = $1", connection, transaction);
         read.Parameters.AddWithValue(id);
-        return (await ReadAsync(read, document, cancel)).Single();
+        return (await ReadAsync(read, document, cancel, lang)).Single();
     }
 
     /// <summary>Every value of a declared field is kept as text, except the account or the value of a catalog a field points at.</summary>
@@ -385,13 +455,13 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
     /// somebody else's record is as absent as one that does not exist.
     /// </summary>
     public async Task<Dictionary<string, object?>?> GetAsync(
-        DocumentDescription document, Guid id, Guid? onlyCreatedBy = null, CancellationToken cancel = default)
+        DocumentDescription document, Guid id, Guid? onlyCreatedBy = null, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         await using var command = dataSource.CreateCommand(
             $"{Select(document)} WHERE id = $1{(onlyCreatedBy is null ? "" : " AND created_by = $2")}");
         command.Parameters.AddWithValue(id);
         if (onlyCreatedBy is { } owner) command.Parameters.AddWithValue(owner);
-        return (await ReadAsync(command, document, cancel)).SingleOrDefault();
+        return (await ReadAsync(command, document, cancel, lang)).SingleOrDefault();
     }
 
     /// <summary>
@@ -399,13 +469,13 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
     /// <paramref name="onlyCreatedBy"/>, only the records that account created.
     /// </summary>
     public async Task<List<Dictionary<string, object?>>> ListAsync(
-        DocumentDescription document, Guid? onlyCreatedBy = null, CancellationToken cancel = default)
+        DocumentDescription document, Guid? onlyCreatedBy = null, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         await using var command = dataSource.CreateCommand(
             $"{Select(document)}{(onlyCreatedBy is null ? "" : " WHERE created_by = $1")} "
             + $"ORDER BY {(document.IsCatalog ? $"{DocumentModelBuilder.Position}, id" : $"created_at DESC, id DESC LIMIT {ListLimit}")}");
         if (onlyCreatedBy is { } owner) command.Parameters.AddWithValue(owner);
-        return await ReadAsync(command, document, cancel);
+        return await ReadAsync(command, document, cancel, lang);
     }
 
     private static IEnumerable<FieldDescription> Declared(DocumentDescription document) =>
@@ -420,6 +490,10 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
     private static string AccountNameColumn(int index) => $"account_name_{index}";
     private static string ValueNameColumn(int index) => $"value_name_{index}";
     private static string ValueToneColumn(int index) => $"value_tone_{index}";
+    private static string ValueOriginColumn(int index) => $"value_origin_{index}";
+    private static string ValueRenamedColumn(int index) => $"value_renamed_{index}";
+    private const string CatalogOriginColumn = "_catalog_origin";
+    private const string CatalogRenamedColumn = "_catalog_renamed";
 
     /// <summary>
     /// The record, and next to each account or value of a catalog a field points at, its name
@@ -428,11 +502,13 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
     /// </summary>
     private string Select(DocumentDescription document) =>
         $"SELECT id, version, {string.Join(", ", document.Fields.Select(f => Quote(f.Name)))}"
-        + (document.IsCatalog ? $", {DocumentModelBuilder.IsActive}, {DocumentModelBuilder.Position}, {DocumentModelBuilder.IsDefault}" : "")
+        + (document.IsCatalog ? $", {DocumentModelBuilder.IsActive}, {DocumentModelBuilder.Position}, {DocumentModelBuilder.IsDefault}, {DocumentModelBuilder.Origin} AS {CatalogOriginColumn}, {DocumentModelBuilder.IsRenamed} AS {CatalogRenamedColumn}" : "")
         + string.Concat(AccountFields(document).Select((f, i) =>
             $", (SELECT {Accounts.NameSql} FROM core.user_account WHERE core.user_account.id = t.{Quote(f.Name)}) AS {AccountNameColumn(i)}"))
         + string.Concat(References(document).Select((f, i) =>
             $", (SELECT v.{DocumentModelBuilder.Name} FROM {TableOf(f.Reference!)} v WHERE v.id = t.{Quote(f.Name)}) AS {ValueNameColumn(i)}"
+            + $", (SELECT v.{DocumentModelBuilder.Origin} FROM {TableOf(f.Reference!)} v WHERE v.id = t.{Quote(f.Name)}) AS {ValueOriginColumn(i)}"
+            + $", (SELECT v.{DocumentModelBuilder.IsRenamed} FROM {TableOf(f.Reference!)} v WHERE v.id = t.{Quote(f.Name)}) AS {ValueRenamedColumn(i)}"
             + (ToneOf(f) is { } tone
                 ? $", (SELECT v.{Quote(tone)} FROM {TableOf(f.Reference!)} v WHERE v.id = t.{Quote(f.Name)}) AS {ValueToneColumn(i)}"
                 : "")))
@@ -443,8 +519,8 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
         (_known.GetValueOrDefault(reference.Reference!)
             ?? throw new InvalidOperationException($"The catalog '{reference.Reference}' was never given to this store (EnsureStructureAsync).")).Catalog?.ToneField;
 
-    private static async Task<List<Dictionary<string, object?>>> ReadAsync(
-        NpgsqlCommand command, DocumentDescription document, CancellationToken cancel)
+    private async Task<List<Dictionary<string, object?>>> ReadAsync(
+        NpgsqlCommand command, DocumentDescription document, CancellationToken cancel, string lang = PackageTranslations.Spanish)
     {
         var accounts = AccountFields(document).Select(f => f.Name).ToList();
         var references = References(document).Select(f => f.Name).ToList();
@@ -456,6 +532,14 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
             for (var i = 0; i < reader.FieldCount; i++)
                 row[reader.GetName(i)] = reader.IsDBNull(i) ? null : reader.GetValue(i);
 
+            if (document.IsCatalog)
+            {
+                row.Remove(CatalogOriginColumn, out var catOrigin);
+                row.Remove(CatalogRenamedColumn, out var catRenamed);
+                if (row[DocumentModelBuilder.Name] is string storedName)
+                    row[DocumentModelBuilder.Name] = TranslateOrigin(catOrigin as string, catRenamed is true, storedName, lang);
+            }
+
             for (var i = 0; i < accounts.Count; i++)
             {
                 row.Remove(AccountNameColumn(i), out var name);
@@ -464,8 +548,14 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
             for (var i = 0; i < references.Count; i++)
             {
                 row.Remove(ValueNameColumn(i), out var name);
+                row.Remove(ValueOriginColumn(i), out var origin);
+                row.Remove(ValueRenamedColumn(i), out var renamed);
                 row.Remove(ValueToneColumn(i), out var tone);
-                if (row[references[i]] is Guid id) row[references[i]] = new ValueReference(id, (string?)name, (string?)tone);
+                if (row[references[i]] is Guid id)
+                {
+                    var shown = name is string s ? TranslateOrigin(origin as string, renamed is true, s, lang) : null;
+                    row[references[i]] = new ValueReference(id, shown, (string?)tone);
+                }
             }
             rows.Add(row);
         }

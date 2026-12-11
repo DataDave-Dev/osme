@@ -117,7 +117,7 @@ public class TicketTests
         var roles = (await ApiTests.Send(await app.AdministratorAsync(), HttpMethod.Get, "/api/roles")).Body.GetProperty("data")
             .EnumerateArray().ToDictionary(r => r.GetProperty("name").GetString()!);
 
-        Assert.Equal([Requester, Technician, "core.administrator"], roles.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["Administrador", Requester, Technician], roles.Keys.Order(StringComparer.Ordinal));
         Assert.Equal(("itdesk.technician", true, "itdesk.ticket.comment:all,itdesk.ticket.create:all,itdesk.ticket.history:all,itdesk.ticket.read:all,itdesk.ticket.update:all"), Shape(roles[Technician]));
         Assert.Equal(("itdesk.requester", true, "itdesk.ticket.comment:all,itdesk.ticket.create:all,itdesk.ticket.read:own"), Shape(roles[Requester]));
 

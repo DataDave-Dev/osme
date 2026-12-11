@@ -965,3 +965,38 @@ test('a signed-in account changes its own password from inside the application a
   expect(window.location.hash).toBe('#/sample.request')
   expect(bodyOf(fetchMock, 'POST', '/api/session/password')).toEqual({ current_password: 'Abcdef1!', password: 'Ghijkl2?' })
 })
+
+test('sign-in screen switches language without losing typed username', async () => {
+  serve({ 'GET /api/session': ok({ state: 'signed_out', company: 'Acme' }) })
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Entrar' })
+
+  await userEvent.type(screen.getByLabelText('Usuario'), 'ana')
+  await userEvent.click(screen.getByRole('button', { name: 'English' }))
+
+  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Username')).toHaveValue('ana')
+  await userEvent.click(screen.getByRole('button', { name: 'Español' }))
+  expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument()
+})
+
+test('initial setup exposes completed steps and current step to screen readers', async () => {
+  serve({
+    'GET /api/session': ok({
+      state: 'signed_in',
+      setupRequired: true,
+      account: { id: 'sys', username: 'system', name: null, mustChangePassword: false, isSystem: true },
+      isAdministrator: true,
+      roles: [],
+      permissions: [],
+    }),
+  })
+  render(<App />)
+  await screen.findByRole('heading', { name: '¿Cómo se llama tu empresa?' })
+  expect(screen.getByText(/Paso actual: Empresa\. Ningún paso completado\./)).toBeInTheDocument()
+
+  await userEvent.type(screen.getByLabelText('Nombre de la empresa'), 'Acme')
+  await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  await screen.findByRole('heading', { name: '¿Quién administra?' })
+  expect(screen.getByText(/Paso actual: Tu cuenta\. Pasos completados: Empresa\./)).toBeInTheDocument()
+})

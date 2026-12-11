@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { api, type SessionState, type SignedIn } from './api'
 import { FrontLogo } from './brand-logo'
 import { FormProblem, PasswordField, PasswordRules, RepeatField, TextField } from './forms'
-import { type MessageKey, t } from './messages'
+import { type Language, type MessageKey, t, useLanguage } from './messages'
 import { splitPasswordErrors } from './password-rules'
 import { holdBack, standingProblem } from './required'
 import { useReviewGuard } from './useReviewGuard'
@@ -70,6 +70,7 @@ interface DoorProps {
  * module, the company and the licence) and the other the only thing there is to do.
  */
 function Door({ company, welcome, right, brand, children }: DoorProps) {
+  const { language, changeLanguage } = useLanguage()
   return (
     <div className={brand ? 'door setup' : 'door'}>
       <header className="door-brand">
@@ -86,6 +87,19 @@ function Door({ company, welcome, right, brand, children }: DoorProps) {
         <p className="door-licence">{t('doorLicence')}</p>
       </header>
       <div className="door-side">
+        <div className="door-lang" role="group" aria-label={t('languageLabel')}>
+          {(['es', 'en'] as const).map((code: Language) => (
+            <button
+              key={code}
+              type="button"
+              className={language === code ? 'lang-btn active' : 'lang-btn'}
+              aria-pressed={language === code}
+              onClick={() => changeLanguage(code)}
+            >
+              {t(code === 'es' ? 'languageSpanish' : 'languageEnglish')}
+            </button>
+          ))}
+        </div>
         <main>{children}</main>
         <div className="door-note">
           {right ?? (
@@ -309,6 +323,14 @@ export function SetupScreen({ onDone }: { onDone: (state: SignedIn) => void }) {
       <form ref={form} onSubmit={submit} noValidate className="setup-form">
         <div className="setup-progress">
           <p className="eyebrow">{t('stepOf', { n: step, total: REVIEW })}</p>
+          <p className="visually-hidden">
+            {step > 1
+              ? t('setupStepsSummary', {
+                  current: t(`setupStep.${current}` as MessageKey),
+                  done: SETUP_STEPS.slice(0, step - 1).map((s) => t(`setupStep.${s}` as MessageKey)).join(', '),
+                })
+              : t('setupStepsSummaryNone', { current: t(`setupStep.${current}` as MessageKey) })}
+          </p>
           <div className="setup-bar" aria-hidden="true">
             {SETUP_STEPS.map((key, index) => (
               <span key={key} className={index + 1 < step ? 'done' : index + 1 === step ? 'current' : undefined} />

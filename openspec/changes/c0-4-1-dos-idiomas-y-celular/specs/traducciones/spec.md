@@ -1,0 +1,95 @@
+## ADDED Requirements
+
+### Requirement: La persona elige español o inglés antes y después de iniciar sesión
+
+El sistema SHALL ofrecer toda su interfaz, incluidas las pantallas sin sesión, las pantallas del núcleo, las generadas por el motor de documentos y todos los mensajes de rechazo y de aviso, completa en español y en inglés.
+
+Cuando una persona abre el sistema en un navegador donde no ha elegido idioma, el sistema SHALL mostrarlo en español o en inglés según la preferencia del navegador, y en español cuando el navegador prefiera otro idioma.
+
+El sistema SHALL permitir cambiar entre español e inglés tanto en las pantallas sin sesión (entrada, alta inicial y cambio obligatorio de contraseña) como dentro de la aplicación desde el menú de la cuenta, SHALL recordar la elección en ese navegador y SHALL cambiar los textos de inmediato sin cerrar la sesión ni borrar lo que la persona haya escrito en un formulario abierto.
+
+El sistema NO SHALL traducir el contenido capturado por personas (como nombres de empresa, nombres de personas, títulos, descripciones, soluciones, comentarios o nombres personalizados de roles y de valores de catálogo).
+
+#### Scenario: Navegador en inglés la primera vez
+- **WHEN** alguien abre el sistema por primera vez desde un navegador configurado en inglés
+- **THEN** ve la pantalla sin sesión en inglés
+
+#### Scenario: Navegador en otro idioma cae a español
+- **WHEN** alguien abre el sistema por primera vez desde un navegador configurado en francés
+- **THEN** ve la pantalla sin sesión en español
+
+#### Scenario: Cambiar de idioma antes de entrar conserva lo escrito
+- **WHEN** alguien escribe datos en la entrada o en un paso del alta inicial y cambia el idioma a inglés
+- **THEN** los rótulos, botones y avisos pasan a inglés
+- **AND** lo que ya había escrito sigue en sus controles
+
+#### Scenario: Cambiar de idioma dentro de la aplicación
+- **WHEN** alguien con sesión iniciada cambia el idioma desde el menú de su cuenta y vuelve a abrir más tarde en ese mismo navegador
+- **THEN** la navegación, los encabezados, las etiquetas de documentos, campos, opciones, estados y transiciones y los avisos pasan de inmediato al idioma elegido
+- **AND** sigue con la misma sesión y ese navegador recuerda el idioma elegido
+
+#### Scenario: El contenido capturado por personas no se traduce
+- **WHEN** alguien levanta un ticket con título y comentario en español y otra persona o la misma lo abre con la interfaz en inglés
+- **THEN** las etiquetas de los campos, los estados y las acciones se ven en inglés
+- **AND** el título y el comentario se ven tal como fueron escritos
+
+#### Scenario: Mensaje de rechazo en el idioma elegido
+- **WHEN** una operación se rechaza por validación o por falta de permiso mientras la persona usa el sistema en inglés
+- **THEN** el motivo del rechazo se lee en inglés
+- **AND** no se muestra ningún código interno ni texto en español
+
+### Requirement: Cada paquete aporta sus propias traducciones y existe respaldo cuando falta una
+
+El sistema SHALL permitir que cada paquete entregue, dentro de sí mismo, las traducciones en español y en inglés de su nombre visible, sus documentos, sus campos, las opciones de sus campos, sus estados, sus transiciones, sus roles de fábrica y los valores de fábrica de sus catálogos, sin modificar el núcleo ni la interfaz.
+
+El servidor SHALL entregar la lista de paquetes instalados y sus textos visibles en el idioma pedido por quien consulta con sesión iniciada, y NO SHALL entregar la lista de paquetes ni sus traducciones a quien no tenga sesión iniciada.
+
+Cuando un paquete cargado no incluya la traducción de un texto en el idioma pedido, el sistema SHALL mostrar en su lugar la traducción en inglés si el paquete la trae, luego la traducción en español si la trae y, solo cuando no traiga ninguna, el texto declarado por el paquete; NO SHALL fallar ni dejar el espacio vacío.
+
+#### Scenario: Un paquete nuevo se ve en inglés sin tocar el núcleo ni la interfaz
+- **WHEN** el servidor carga un paquete nuevo que incluye sus traducciones en español e inglés y una cuenta con permiso lo consulta en inglés
+- **THEN** el nombre del paquete, su documento, sus campos, sus estados y sus transiciones aparecen en inglés
+- **AND** no se modificó el núcleo ni la interfaz
+
+#### Scenario: Paquete de terceros con un solo idioma
+- **WHEN** el servidor carga un paquete que solo incluye textos en inglés y una persona usa el sistema en español
+- **THEN** los textos de ese paquete se muestran en inglés, sin claves internas ni espacios en blanco
+- **AND** el resto del sistema sigue mostrándose en español
+
+#### Scenario: Paquete sin traducciones usa el texto declarado
+- **WHEN** el servidor carga un paquete que no incluye traducciones aparte y una persona lo consulta en cualquier idioma
+- **THEN** se muestran los textos de su declaración, sin error
+
+#### Scenario: Lista de paquetes en el idioma pedido exige sesión
+- **WHEN** alguien sin sesión iniciada pide la lista de paquetes instalados en español o en inglés
+- **THEN** la petición se rechaza indicando que falta iniciar sesión
+- **AND** no recibe nombres ni etiquetas de ningún paquete
+
+### Requirement: Fechas y números siguen el formato del idioma elegido
+
+La interfaz SHALL mostrar las fechas y horas en la zona horaria del navegador de quien las ve y con el orden y formato propios del idioma activo en ese momento.
+
+La interfaz SHALL mostrar las cifras, conteos y tamaños de archivo con los separadores decimales y de miles propios del idioma activo.
+
+Al cambiar de idioma, las fechas y cifras en pantalla SHALL pasar de inmediato al formato del idioma nuevo.
+
+#### Scenario: Fecha y cifra en español y en inglés
+- **WHEN** una persona ve un registro con fecha de alta y un adjunto con tamaño decimal en español y cambia el idioma a inglés
+- **THEN** la fecha y el tamaño del adjunto cambian al formato propio del inglés
+- **AND** el instante representado en la zona horaria de su navegador sigue siendo el mismo
+
+### Requirement: Una verificación automática impide textos visibles sin traducir
+
+El proyecto SHALL contar con verificaciones automáticas que fallen cuando, en el núcleo, en cualquier módulo oficial o en la interfaz, exista un texto en español sin su par en inglés o en inglés sin su par en español, cuando algún texto traducido esté vacío o pierda sus marcadores variables, cuando un paquete oficial declare un documento, campo, opción, estado, transición, rol de fábrica o valor de fábrica sin traducción a ambos idiomas, o cuando la interfaz contenga un texto visible fijo fuera del sistema de traducciones.
+
+#### Scenario: Todo traducido en español e inglés
+- **WHEN** se ejecutan las verificaciones automáticas sobre el núcleo, TI interno y la interfaz con ambos idiomas completos
+- **THEN** las verificaciones pasan
+
+#### Scenario: Falta una traducción en un idioma
+- **WHEN** se agrega un texto nuevo o un campo declarado solo en español y no en inglés y se ejecutan las verificaciones
+- **THEN** la verificación falla nombrando la clave o declaración faltante
+
+#### Scenario: Texto visible escrito fijo en una pantalla
+- **WHEN** una pantalla de la interfaz incluye una palabra o frase visible escrita directamente fuera del sistema de traducciones y se ejecutan las verificaciones
+- **THEN** la verificación falla señalando la pantalla y el texto fijo

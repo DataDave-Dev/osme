@@ -12,43 +12,61 @@ namespace Osme.Host;
 /// (change 0-3-1, decisions 7, 8, 15.9 and 15.10). Nothing here changes the log.
 /// </summary>
 public sealed class ChangeLogApi(
-    ChangeLog log, IReadOnlyDictionary<string, DocumentDescription> documents, Accounts accounts, DocumentStore store, TimeProvider clock)
+    ChangeLog log, IReadOnlyDictionary<string, DocumentDescription> documents, Accounts accounts, DocumentStore store, TimeProvider clock,
+    Translations? translations = null)
 {
     /// <summary>
     /// What an identifier in the log is shown as: the name of an account, or of a value of a
     /// catalog. Never the identifier itself where a name is known.
     /// </summary>
-    public async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(CancellationToken cancel)
+    public async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(CancellationToken cancel, string lang = Osme.Core.Packages.PackageTranslations.Spanish)
     {
         var names = new Dictionary<Guid, string>(await accounts.NamesAsync(cancel));
-        foreach (var (id, name) in await store.ValueNamesAsync(documents.Values.Where(d => d.IsCatalog), cancel)) names[id] = name;
+        foreach (var (id, name) in await store.ValueNamesAsync(documents.Values.Where(d => d.IsCatalog), cancel, lang)) names[id] = name;
         return names;
     }
 
     /// <summary>How many changes the screen shows; to see more one filters or exports.</summary>
     public const int ViewLimit = 100;
 
-    // ponytail: the texts of the file live here until translation exists (change c0-4-1), like the
-    // labels of the documents.
-    private static readonly string[] Columns = ["Fecha", "Cuenta", "Documento", "Registro", "Acción", "Campo", "Antes", "Después"];
-    private static readonly Dictionary<string, string> Actions = new()
+    private string CoreText(string lang, string key, string fallback) =>
+        translations?.Core.Get(lang, key, fallback) ?? fallback;
+
+    private static TimeZoneInfo ResolveTimeZone(HttpRequest request, out string tzLabel)
     {
-        [ChangeLog.Create] = "Alta", [ChangeLog.Update] = "Edición",
-        [ChangeLog.Comment] = "Comentario", [ChangeLog.Attach] = "Adjunto", [ChangeLog.Detach] = "Adjunto quitado",
+        var raw = request.Query["tz"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(raw) && TimeZoneInfo.TryFindSystemTimeZoneById(raw.Trim(), out var found))
+        {
+            tzLabel = raw.Trim();
+            return found;
+        }
+        var local = TimeZoneInfo.Local;
+        var offset = local.GetUtcOffset(DateTimeOffset.UtcNow);
+        tzLabel = $"UTC{(offset >= TimeSpan.Zero ? "+" : "-")}{offset:hh\\:mm}";
+        return local;
+    }
+
+    private string[] TranslatedColumns(string lang) =>
+    [
+        CoreText(lang, "changelog.col.date", "Fecha"),
+        CoreText(lang, "changelog.col.account", "Cuenta"),
+        CoreText(lang, "changelog.col.document", "Documento"),
+        CoreText(lang, "changelog.col.record", "Registro"),
+        CoreText(lang, "changelog.col.action", "Acción"),
+        CoreText(lang, "changelog.col.field", "Campo"),
+        CoreText(lang, "changelog.col.before", "Antes"),
+        CoreText(lang, "changelog.col.after", "Después"),
+    ];
+
+    private string ActionText(string action, string lang) => action switch
+    {
+        ChangeLog.Create => CoreText(lang, "changelog.action.create", "Alta"),
+        ChangeLog.Update => CoreText(lang, "changelog.action.update", "Edición"),
+        ChangeLog.Comment => CoreText(lang, "changelog.action.comment", "Comentario"),
+        ChangeLog.Attach => CoreText(lang, "changelog.action.attach", "Adjunto"),
+        ChangeLog.Detach => CoreText(lang, "changelog.action.detach", "Adjunto quitado"),
+        _ => action,
     };
-    private const string CommentLabel = "Comentario";
-    private const string AttachmentLabel = "Adjunto";
-    private const string InternalNote = "Nota interna";
-    private const string PublicComment = "Público";
-    private const string FileName = "bitacora";
-    private const string SheetTitle = "Bitácora de cambios";
-    private const string SheetName = "Bitácora";
-    private const string Generated = "Generado: {0:yyyy-MM-dd HH:mm} UTC";
-    private const string AllDocuments = "Todos los documentos";
-    private const string OneDocument = "Documento: {0}";
-    private const string Since = "desde {0:yyyy-MM-dd HH:mm} UTC";
-    private const string Until = "hasta {0:yyyy-MM-dd HH:mm} UTC";
-    private const string DateColumn = "Fecha (UTC)";
 
     // Widths in characters, in the order of Columns: the two values that changed take what is left.
     private static readonly double[] Widths = [28, 24, 18, 38, 12, 20, 44, 44];
@@ -78,18 +96,19 @@ public sealed class ChangeLogApi(
             if (AccessApi.RefuseWithout(context, PermissionCatalog.ChangeLog) is { } refusal) return refusal;
             if (!TryFilter(context.Request, out var filter, out var errors)) return Api.Invalid(errors);
 
+            var lang = RequestLanguage.Resolve(context.Request);
             var entries = await log.ListAsync(filter, ViewLimit, cancel);
-            var names = await NamesAsync(cancel);
+            var names = await NamesAsync(cancel, lang);
             return Api.Ok(new
             {
                 Entries = entries.Select(entry => new
                 {
                     entry.Id, entry.OccurredAt, entry.Action, By = entry.AccountName ?? entry.Username,
-                    Document = new { Key = entry.DocumentKey, Label = LabelOf(entry.DocumentKey) },
-                    entry.RecordId, Changes = Shown(entry, names),
+                    Document = new { Key = entry.DocumentKey, Label = LabelOf(entry.DocumentKey, lang) },
+                    entry.RecordId, Changes = Shown(entry, names, lang),
                 }),
                 // What the filter offers: every document of the loaded packages.
-                Documents = documents.Values.OrderBy(d => d.Key, StringComparer.Ordinal).Select(d => new { d.Key, d.Label }),
+                Documents = documents.Values.OrderBy(d => d.Key, StringComparer.Ordinal).Select(d => new { d.Key, Label = LabelOf(d.Key, lang) }),
             });
         });
 
@@ -99,9 +118,12 @@ public sealed class ChangeLogApi(
             if (AccessApi.RefuseWithout(context, PermissionCatalog.ChangeLogExport) is { } withoutExport) return withoutExport;
             if (!TryFilter(context.Request, out var filter, out var errors)) return Api.Invalid(errors);
 
-            // Written as it is read: everything that matches the filters, with no cap (decision 15.9).
-            var name = $"{FileName}-{clock.GetUtcNow():yyyy-MM-dd}.csv";
-            return Results.Stream(output => WriteCsvAsync(output, filter, context.RequestAborted), "text/csv; charset=utf-8", name);
+            var lang = RequestLanguage.Resolve(context.Request);
+            var tz = ResolveTimeZone(context.Request, out _);
+            var now = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), tz);
+            var fileName = CoreText(lang, "changelog.export.filename", "bitacora");
+            var name = $"{fileName}-{now:yyyy-MM-dd}.csv";
+            return Results.Stream(output => WriteCsvAsync(output, filter, lang, tz, context.RequestAborted), "text/csv; charset=utf-8", name);
         });
 
         // The same rows as the CSV, as a formatted workbook for whoever reads them (decision 17).
@@ -111,12 +133,22 @@ public sealed class ChangeLogApi(
             if (AccessApi.RefuseWithout(context, PermissionCatalog.ChangeLogExport) is { } withoutExport) return withoutExport;
             if (!TryFilter(context.Request, out var filter, out var errors)) return Api.Invalid(errors);
 
-            var now = clock.GetUtcNow();
-            var heading = new XlsxHeading(SheetName, SheetTitle, [Filtered(filter), string.Format(CultureInfo.InvariantCulture, Generated, now)], Logo);
-            XlsxColumn[] columns = [.. Columns.Select((header, i) => new XlsxColumn(i == 0 ? DateColumn : header, Widths[i], IsDate: i == 0))];
+            var lang = RequestLanguage.Resolve(context.Request);
+            var tz = ResolveTimeZone(context.Request, out var tzLabel);
+            var now = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), tz);
+            var fileName = CoreText(lang, "changelog.export.filename", "bitacora");
+            var sheetName = CoreText(lang, "changelog.export.sheet_name", "Bitácora");
+            var sheetTitle = CoreText(lang, "changelog.export.sheet_title", "Bitácora de cambios");
+            var generated = CoreText(lang, "changelog.export.generated", "Generado: {date} ({tz})")
+                .Replace("{date}", now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
+                .Replace("{tz}", tzLabel);
+            var dateCol = CoreText(lang, "changelog.col.date_tz", "Fecha ({tz})").Replace("{tz}", tzLabel);
+            var cols = TranslatedColumns(lang);
+            var heading = new XlsxHeading(sheetName, sheetTitle, [Filtered(filter, lang, tz), generated], Logo);
+            XlsxColumn[] columns = [.. cols.Select((header, i) => new XlsxColumn(i == 0 ? dateCol : header, Widths[i], IsDate: i == 0))];
             return Results.Stream(
-                output => Xlsx.WriteAsync(output, heading, columns, RowsAsync(filter, context.RequestAborted), context.RequestAborted),
-                Xlsx.ContentType, $"{FileName}-{now:yyyy-MM-dd}.xlsx");
+                output => Xlsx.WriteAsync(output, heading, columns, RowsAsync(filter, lang, tz, context.RequestAborted), context.RequestAborted),
+                Xlsx.ContentType, $"{fileName}-{now:yyyy-MM-dd}.xlsx");
         });
     }
 
@@ -124,50 +156,63 @@ public sealed class ChangeLogApi(
     /// The changes of an entry as a person reads them: the label of each field and the text of
     /// each option, not their internal values. What no loaded document explains goes as it was stored.
     /// </summary>
-    public IEnumerable<ShownChange> Shown(ChangeLogEntry entry, IReadOnlyDictionary<Guid, string> names)
+    public IEnumerable<ShownChange> Shown(
+        ChangeLogEntry entry, IReadOnlyDictionary<Guid, string> names, string lang = Osme.Core.Packages.PackageTranslations.Spanish)
     {
         // What the core itself writes about a conversation is no field of the document (change 0-3-3, decision 22).
         if (entry.Action == ChangeLog.Comment)
             return entry.Changes.Select(change => new ShownChange(
-                change.Field, CommentLabel, null, change.New == ChangeLog.InternalNote ? InternalNote : PublicComment));
+                change.Field, CoreText(lang, "changelog.comment.label", "Comentario"), null,
+                change.New == ChangeLog.InternalNote ? CoreText(lang, "changelog.comment.internal", "Nota interna") : CoreText(lang, "changelog.comment.public", "Público")));
         if (entry.Action is ChangeLog.Attach or ChangeLog.Detach)
             return entry.Changes.Select(change => new ShownChange(
-                change.Field, AttachmentLabel, FileText(change.Old, change.Size), FileText(change.New, change.Size)));
+                change.Field, CoreText(lang, "changelog.attachment.label", "Adjunto"), FileText(change.Old, change.Size), FileText(change.New, change.Size)));
 
-        var document = documents.GetValueOrDefault(entry.DocumentKey);
+        var rawDocument = documents.GetValueOrDefault(entry.DocumentKey);
+        var document = rawDocument is not null && translations is not null ? translations.TranslateDocument(rawDocument, lang) : rawDocument;
         var fields = document?.Fields.ToDictionary(f => f.Name);
         return entry.Changes.Select(change =>
         {
             // What the engine keeps of a value of a catalog is no field of its document (change 0-3-2, decision 18).
-            if (document?.IsCatalog == true && CatalogLabels.TryGetValue(change.Field, out var label))
-                return new ShownChange(change.Field, label, YesOrNo(change.Old), YesOrNo(change.New));
+            if (document?.IsCatalog == true && CatalogLabelKey(change.Field) is { } key)
+                return new ShownChange(change.Field, CoreText(lang, key, change.Field), YesOrNo(change.Old, lang), YesOrNo(change.New, lang));
             var field = fields?.GetValueOrDefault(change.Field);
             // A field a reference took the place of reads as that reference does now (change 0-3-2, decision 21).
             if (field is null && document?.Fields.FirstOrDefault(f => f.Replaces == change.Field) is { } now)
-                return new ShownChange(change.Field, now.Label, Before(now, change.Old), Before(now, change.New));
+                return new ShownChange(change.Field, now.Label, Before(now, change.Old, lang), Before(now, change.New, lang));
             return new ShownChange(
                 change.Field, field?.Label ?? change.Field, Text(field, change.Old, names), Text(field, change.New, names));
         });
     }
 
-    // ponytail: fixed here like every other text of the server, until the texts move out of the code (change 0-4-1).
-    private static readonly Dictionary<string, string> CatalogLabels = new()
+    private static string? CatalogLabelKey(string field) => field switch
     {
-        [DocumentModelBuilder.IsActive] = "Activo",
-        [DocumentModelBuilder.IsDefault] = "Predeterminado",
-        [DocumentModelBuilder.Position] = "Lugar",
+        DocumentModelBuilder.IsActive => "catalog.is_active",
+        DocumentModelBuilder.IsDefault => "catalog.is_default",
+        DocumentModelBuilder.Position => "catalog.position",
+        _ => null,
     };
 
     /// <summary>
     /// An option of a field that is gone, by the name the factory value that stands for it was
     /// born with; what no factory value stands for, as it was stored.
     /// </summary>
-    private string? Before(FieldDescription reference, string? option) =>
-        option is null ? null
-        : documents.GetValueOrDefault(reference.Reference!)?.Catalog?.FactoryValues.FirstOrDefault(v => v.Replaces == option)?.Name ?? option;
+    private string? Before(FieldDescription reference, string? option, string lang)
+    {
+        if (option is null) return null;
+        var catalog = documents.GetValueOrDefault(reference.Reference!);
+        var fv = catalog?.Catalog?.FactoryValues.FirstOrDefault(v => v.Replaces == option);
+        if (fv is null || catalog is null) return option;
+        return translations?.For(catalog.Package).Get(lang, $"docs.{catalog.Name}.values.{fv.Key}", fv.Name) ?? fv.Name;
+    }
 
     /// <summary>A yes or a no as a person reads it; a place in the order stays the number it is.</summary>
-    private static string? YesOrNo(string? value) => value switch { "true" => "Sí", "false" => "No", _ => value };
+    private string? YesOrNo(string? value, string lang) => value switch
+    {
+        "true" => CoreText(lang, "boolean.yes", "Sí"),
+        "false" => CoreText(lang, "boolean.no", "No"),
+        _ => value,
+    };
 
     private static string? Text(FieldDescription? field, string? value, IReadOnlyDictionary<Guid, string> names) =>
         value is null ? null
@@ -184,25 +229,29 @@ public sealed class ChangeLogApi(
         _ => string.Create(CultureInfo.InvariantCulture, $"{name} ({bytes / (1024.0 * 1024):0.#} MB)"),
     };
 
-    private string LabelOf(string documentKey) => documents.GetValueOrDefault(documentKey)?.Label ?? documentKey;
+    private string LabelOf(string documentKey, string lang) =>
+        documents.GetValueOrDefault(documentKey) is { } d
+            ? translations?.DocumentLabel(d, lang) ?? d.Label
+            : documentKey;
 
-    private async Task WriteCsvAsync(Stream output, ChangeLogFilter filter, CancellationToken cancel)
+    private async Task WriteCsvAsync(Stream output, ChangeLogFilter filter, string lang, TimeZoneInfo tz, CancellationToken cancel)
     {
         // With the byte order mark: without it a spreadsheet reads the accents wrong.
         await using var writer = new StreamWriter(output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        await writer.WriteAsync(Row(Columns));
+        await writer.WriteAsync(Row(TranslatedColumns(lang)));
         // The names are asked for once, before the log starts to be read: nothing else takes a
         // connection while the file travels.
-        var names = await NamesAsync(cancel);
+        var names = await NamesAsync(cancel, lang);
         await foreach (var entry in log.StreamAsync(filter, null, cancel))
         {
+            var localTime = TimeZoneInfo.ConvertTime(entry.OccurredAt, tz);
             string[] start =
             [
-                entry.OccurredAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
-                entry.AccountName ?? entry.Username ?? "", LabelOf(entry.DocumentKey), entry.RecordId.ToString(),
-                Actions.GetValueOrDefault(entry.Action, entry.Action),
+                localTime.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture),
+                entry.AccountName ?? entry.Username ?? "", LabelOf(entry.DocumentKey, lang), entry.RecordId.ToString(),
+                ActionText(entry.Action, lang),
             ];
-            var changes = Shown(entry, names).ToList();
+            var changes = Shown(entry, names, lang).ToList();
             // A movement that changed no field still happened: it gets its row.
             if (changes.Count == 0) await writer.WriteAsync(Row([.. start, "", "", ""]));
             foreach (var change in changes)
@@ -211,27 +260,36 @@ public sealed class ChangeLogApi(
     }
 
     /// <summary>What the filters left in, in words, for whoever opens the file later.</summary>
-    private string Filtered(ChangeLogFilter filter)
+    private string Filtered(ChangeLogFilter filter, string lang, TimeZoneInfo tz)
     {
-        var parts = new List<string> { filter.DocumentKey is { } key ? string.Format(OneDocument, LabelOf(key)) : AllDocuments };
-        if (filter.From is { } from) parts.Add(string.Format(CultureInfo.InvariantCulture, Since, from.UtcDateTime));
-        if (filter.To is { } to) parts.Add(string.Format(CultureInfo.InvariantCulture, Until, to.UtcDateTime));
+        var parts = new List<string>
+        {
+            filter.DocumentKey is { } key
+                ? CoreText(lang, "changelog.export.one_document", "Documento: {doc}").Replace("{doc}", LabelOf(key, lang))
+                : CoreText(lang, "changelog.export.all_documents", "Todos los documentos"),
+        };
+        if (filter.From is { } from)
+            parts.Add(CoreText(lang, "changelog.export.since", "desde {date}")
+                .Replace("{date}", TimeZoneInfo.ConvertTime(from, tz).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
+        if (filter.To is { } to)
+            parts.Add(CoreText(lang, "changelog.export.until", "hasta {date}")
+                .Replace("{date}", TimeZoneInfo.ConvertTime(to, tz).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
         return string.Join(", ", parts);
     }
 
-    /// <summary>One row per changed field, newest first, in the order of <see cref="Columns"/>; the instant as an instant.</summary>
+    /// <summary>One row per changed field, newest first, in the order of <see cref="TranslatedColumns"/>; the instant as an instant.</summary>
     private async IAsyncEnumerable<IReadOnlyList<object?>> RowsAsync(
-        ChangeLogFilter filter, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
+        ChangeLogFilter filter, string lang, TimeZoneInfo tz, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
     {
-        var names = await NamesAsync(cancel);
+        var names = await NamesAsync(cancel, lang);
         await foreach (var entry in log.StreamAsync(filter, null, cancel))
         {
             object?[] start =
             [
-                entry.OccurredAt, entry.AccountName ?? entry.Username, LabelOf(entry.DocumentKey), entry.RecordId.ToString(),
-                Actions.GetValueOrDefault(entry.Action, entry.Action),
+                TimeZoneInfo.ConvertTime(entry.OccurredAt, tz), entry.AccountName ?? entry.Username, LabelOf(entry.DocumentKey, lang), entry.RecordId.ToString(),
+                ActionText(entry.Action, lang),
             ];
-            var changes = Shown(entry, names).ToList();
+            var changes = Shown(entry, names, lang).ToList();
             if (changes.Count == 0) yield return [.. start, null, null, null];
             foreach (var change in changes) yield return [.. start, change.Label, change.Old, change.New];
         }

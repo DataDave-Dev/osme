@@ -87,6 +87,7 @@ public static class CoreSchema
             is_active  boolean     NOT NULL DEFAULT true,
             is_system  boolean     NOT NULL DEFAULT false,
             origin     text,
+            is_renamed boolean     NOT NULL DEFAULT false,
             created_at timestamptz NOT NULL,
             created_by uuid,
             updated_at timestamptz NOT NULL,
@@ -102,6 +103,9 @@ public static class CoreSchema
         CREATE UNIQUE INDEX IF NOT EXISTS uq_role__name ON core.role (lower(name));
         CREATE INDEX IF NOT EXISTS ix_role__created_by ON core.role (created_by);
         CREATE INDEX IF NOT EXISTS ix_role__updated_by ON core.role (updated_by);
+
+        -- Existing installations gain is_renamed on core.role.
+        ALTER TABLE core.role ADD COLUMN IF NOT EXISTS is_renamed boolean NOT NULL DEFAULT false;
 
         CREATE TABLE IF NOT EXISTS core.role_permission (
             id         uuid        NOT NULL,

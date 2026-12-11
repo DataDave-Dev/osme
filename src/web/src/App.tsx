@@ -4,7 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { api, type SessionState, type SignedIn } from './api'
 import { PasswordForm, SetupScreen, SignInScreen, TemporaryPasswordScreen } from './access'
 import { Splash } from './loading'
-import { t } from './messages'
+import { LanguageProvider, t, useLanguage } from './messages'
 import { ChangeLogScreen } from './changelog'
 import { PASSWORD_PATH } from './paths'
 import { RecordScreen } from './record'
@@ -54,6 +54,14 @@ function Unreachable({ retry }: { retry: () => void }) {
 
 /** The application decides its first screen from what the server says of whoever is in front of it. */
 export default function App() {
+  return (
+    <LanguageProvider>
+      <AppContent />
+    </LanguageProvider>
+  )
+}
+
+function AppContent() {
   const session = useSession()
 
   if (session.state.status === 'loading') return <Splash />
@@ -82,7 +90,8 @@ export default function App() {
 
 function Application({ account, onSignOut, onChanged }: { account: SignedIn; onSignOut: () => void; onChanged: (state: SessionState) => void }) {
   const { section, rest, action } = useRoute()
-  const load = useLoad(account.account.id, () => Promise.all([api.documents(), api.packages()]))
+  useLanguage()
+  const load = useLoad(account.account.id, () => Promise.all([api.documents(), api.packages()]), account.account.id)
   const groups = load.state.status === 'ready' ? navigationOf(account, load.state.data[0], load.state.data[1]) : []
   const first = groups[0]?.items[0]?.href
 

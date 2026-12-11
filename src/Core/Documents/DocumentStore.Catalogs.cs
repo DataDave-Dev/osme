@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using NpgsqlTypes;
+using Osme.Core.Packages;
 
 namespace Osme.Core.Documents;
 
@@ -264,27 +265,42 @@ public sealed partial class DocumentStore
     }
 
     /// <summary>The name of every value of the given catalogs, by identifier: what the change log shows in place of one.</summary>
-    public async Task<Dictionary<Guid, string>> ValueNamesAsync(IEnumerable<DocumentDescription> catalogs, CancellationToken cancel = default)
+    public async Task<Dictionary<Guid, string>> ValueNamesAsync(
+        IEnumerable<DocumentDescription> catalogs, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         var names = new Dictionary<Guid, string>();
-        var sql = string.Join(" UNION ALL ", catalogs.Select(c => $"SELECT id, {NameColumn} FROM {Table(c)}"));
+        var sql = string.Join(" UNION ALL ", catalogs.Select(c => $"SELECT id, {NameColumn}, {Origin}, {DocumentModelBuilder.IsRenamed} FROM {Table(c)}"));
         if (sql.Length == 0) return names;
         await using var command = dataSource.CreateCommand(sql);
         await using var reader = await command.ExecuteReaderAsync(cancel);
-        while (await reader.ReadAsync(cancel)) names[reader.GetGuid(0)] = reader.GetString(1);
+        while (await reader.ReadAsync(cancel))
+        {
+            var stored = reader.GetString(1);
+            var origin = reader.IsDBNull(2) ? null : reader.GetString(2);
+            var renamed = reader.GetBoolean(3);
+            names[reader.GetGuid(0)] = TranslateOrigin(origin, renamed, stored, lang);
+        }
         return names;
     }
 
     /// <summary>The active values of a catalog, in its order: what a reference to it offers.</summary>
-    public async Task<List<CatalogValue>> ActiveValuesAsync(DocumentDescription catalog, CancellationToken cancel = default)
+    public async Task<List<CatalogValue>> ActiveValuesAsync(
+        DocumentDescription catalog, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         var tone = catalog.Catalog!.ToneField is { } field ? Quote(field) : "NULL::text";
         await using var command = dataSource.CreateCommand(
-            $"SELECT id, {NameColumn}, {tone}, {IsDefault} FROM {Table(catalog)} WHERE {IsActive} ORDER BY {Position}, id");
+            $"SELECT id, {NameColumn}, {tone}, {IsDefault}, {Origin}, {DocumentModelBuilder.IsRenamed} FROM {Table(catalog)} WHERE {IsActive} ORDER BY {Position}, id");
         var values = new List<CatalogValue>();
         await using var reader = await command.ExecuteReaderAsync(cancel);
         while (await reader.ReadAsync(cancel))
-            values.Add(new CatalogValue(reader.GetGuid(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetBoolean(3)));
+        {
+            var stored = reader.GetString(1);
+            var origin = reader.IsDBNull(4) ? null : reader.GetString(4);
+            var renamed = reader.GetBoolean(5);
+            values.Add(new CatalogValue(
+                reader.GetGuid(0), TranslateOrigin(origin, renamed, stored, lang),
+                reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetBoolean(3)));
+        }
         return values;
     }
 
@@ -294,7 +310,7 @@ public sealed partial class DocumentStore
     /// log. What already is as asked changes nothing.
     /// </summary>
     public async Task<UpdateOutcome> ActAsync(
-        DocumentDescription catalog, Guid id, int version, CatalogAction action, Author? author = null, CancellationToken cancel = default)
+        DocumentDescription catalog, Guid id, int version, CatalogAction action, Author? author = null, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         var table = Table(catalog);
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
@@ -356,7 +372,7 @@ public sealed partial class DocumentStore
                 break;
         }
 
-        var record = await ReadOneAsync(connection, transaction, catalog, id, cancel);
+        var record = await ReadOneAsync(connection, transaction, catalog, id, cancel, lang);
         await transaction.CommitAsync(cancel);
         return new UpdateOutcome(UpdateStatus.Done, record);
     }

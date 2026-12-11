@@ -89,7 +89,7 @@ public class RolesApiTests
 
         var roles = (await ApiTests.Send(administrator, HttpMethod.Get, Roles)).Body.GetProperty("data");
 
-        Assert.Equal(["Auditor", "core.administrator", "Solicitante", "Técnico de sistemas", "Worker"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
+        Assert.Equal(["Auditor", "Administrador", "Solicitante", "Técnico de sistemas", "Worker"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
         var system = roles[1];
         var worker = roles[4];
         Assert.Equal((true, true, "core.administrator"), (
@@ -113,7 +113,7 @@ public class RolesApiTests
         AssertForbidden(await ApiTests.Send(outsider, Patch, $"{Roles}/{worker}", new { name = "Renamed", permissions = new[] { Grant("core.roles") } }));
 
         var roles = (await ApiTests.Send(administrator, HttpMethod.Get, Roles)).Body.GetProperty("data");
-        Assert.Equal(["Auditor", "core.administrator", "Solicitante", "Técnico de sistemas", "Worker"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
+        Assert.Equal(["Auditor", "Administrador", "Solicitante", "Técnico de sistemas", "Worker"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
         Assert.Equal(["gamma.job.create:all", "gamma.job.read:own"], PermissionsOf(roles[4]));
     }
 
@@ -280,7 +280,7 @@ public class RolesApiTests
     {
         var (database, app, administrator) = await StartAsync();
         await using var _ = database; await using var __ = app;
-        var system = (await RoleAsync(administrator, "core.administrator")).GetProperty("id").GetString();
+        var system = (await RoleAsync(administrator, "Administrador")).GetProperty("id").GetString();
 
         foreach (var change in new object[] { new { name = "Boss" }, new { permissions = Array.Empty<object>() }, new { is_active = false } })
         {
@@ -289,7 +289,7 @@ public class RolesApiTests
             Assert.Equal("""{"ok":false,"data":null,"error":{"code":"system_role","fields":null}}""", refused.Body.GetRawText());
         }
 
-        var after = await RoleAsync(administrator, "core.administrator");
+        var after = await RoleAsync(administrator, "Administrador");
         Assert.True(after.GetProperty("isActive").GetBoolean());
         Assert.Equal(22, PermissionsOf(after).Length);
         Assert.Equal(HttpStatusCode.OK, (await ApiTests.Send(administrator, HttpMethod.Get, "/api/docs/gamma.report")).Status);
