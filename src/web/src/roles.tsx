@@ -10,7 +10,7 @@ import { Loaded } from './screens'
 import { VIEW } from './session'
 import { ScreenHeader } from './shell'
 import { Notice, ScreenMessage, Tag } from './ui'
-import { useLoad } from './useLoad'
+import { useLoad, useLoaded } from './useLoad'
 
 const USERS_VIEW = VIEW.users
 const CHANGE_LOG_VIEW = VIEW.changeLog
@@ -105,8 +105,9 @@ export function RoleScreen({ id }: { id: string | null }) {
 type See = 'none' | 'own' | 'all'
 
 function RoleForm({ initial, catalog }: { initial: Role | null; catalog: PermissionCatalog }) {
-  const [role, setRole] = useState(initial)
   const [name, setName] = useState(initial?.name ?? '')
+  // A name nobody is changing follows the language; one being typed stays.
+  const [role, setRole] = useLoaded(initial, (next, before) => name === before?.name && setName(next?.name ?? ''))
   const [granted, setGranted] = useState<Grant[]>(initial?.permissions ?? [])
   const [errors, setErrors] = useState<FieldError[]>([])
   const [problem, setProblem] = useState('')

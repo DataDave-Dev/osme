@@ -7,6 +7,7 @@ import { type MessageKey, t } from './messages'
 import { recordPath } from './paths'
 import { type CatalogProblem, catalogProblemOf } from './records'
 import { Notice, Tag } from './ui'
+import { useLoaded } from './useLoad'
 
 // What the screens of a catalog add to those of any document: its order, which value is the
 // default, which ones are turned off, and what can be done about it (change 0-3-2). Nothing here
@@ -41,7 +42,7 @@ interface CatalogTableProps {
 
 /** The values of a catalog in its order, all of them. Whoever can change it moves each one up or down from here. */
 export function CatalogTable({ document, stored, onReload }: CatalogTableProps) {
-  const [values, setValues] = useState(stored)
+  const [values, setValues] = useLoaded(stored)
   const [problem, setProblem] = useState<CatalogProblem | null>(null)
   const [sending, setSending] = useState(false)
   const [said, setSaid] = useState({ text: '', n: 0 })

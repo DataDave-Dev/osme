@@ -18,7 +18,7 @@ import { Loaded } from './screens'
 import { useAccount } from './session'
 import { ScreenHeader } from './shell'
 import { DocumentIcon, Notice } from './ui'
-import { useLoad } from './useLoad'
+import { useLoad, useLoaded } from './useLoad'
 
 /**
  * A record in its own screen: its data, its state and what can be done with it. Everything comes
@@ -32,6 +32,15 @@ export function RecordScreen({ documentKey, id }: { documentKey: string; id: str
 /** What the detail is asking for before sending: the fields a state requires, or whom to assign to. */
 type Asking = { kind: 'transition'; transition: TransitionDescription; fields: FieldDescription[] } | { kind: 'assign'; field: FieldDescription }
 
+/** What is being asked for as the description at hand says it: another language brings another description. */
+function inWordsOf(document: DocumentDescription, asking: Asking): Asking {
+  const now = (field: FieldDescription) => document.fields.find((known) => known.name === field.name) ?? field
+  if (asking.kind === 'assign') return { ...asking, field: now(asking.field) }
+  const { from, to } = asking.transition
+  const transition = document.transitions?.find((known) => known.from === from && known.to === to) ?? asking.transition
+  return { ...asking, transition, fields: asking.fields.map(now) }
+}
+
 /** Why an action did not go through: somebody else changed the record, it takes no change, or a reason in words. */
 type Problem = { kind: 'conflict' | 'final' } | { kind: 'failed'; reason: string }
 
@@ -44,8 +53,9 @@ const COMMENTS_LIMIT = 200
 function Detail({ document, stored, onReload }: { document: DocumentDescription; stored: DocumentRecord; onReload: () => void }) {
   const account = useAccount()
   const me = account.account.id
-  const [record, setRecord] = useState(stored)
-  const [asking, setAsking] = useState<Asking | null>(null)
+  const [record, setRecord] = useLoaded(stored)
+  const [asked, setAsking] = useState<Asking | null>(null)
+  const asking = asked && inWordsOf(document, asked)
   const [problem, setProblem] = useState<Problem | null>(null)
   const [sending, setSending] = useState(false)
   // Every change accepted is one more movement: the history is asked for again.

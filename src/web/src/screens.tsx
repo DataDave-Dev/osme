@@ -120,8 +120,8 @@ export function EditScreen({ documentKey, id }: DocumentScreenProps & { id: stri
       {([document, record]) => {
         if (!document.canUpdate) return <ScreenMessage tone="warning" role="alert"><p>{t('forbidden')}</p></ScreenMessage>
         if (isFinal(document, record)) return <ScreenMessage tone="warning" role="alert"><p>{t('finalState')}</p></ScreenMessage>
-        // A reload brings another version: the form starts over with what is stored now.
-        return <DocumentForm key={record.version} document={document} record={record} onReload={load.retry} />
+        // A reload shows it loading: the form starts over with what is stored now. Another language does not.
+        return <DocumentForm document={document} record={record} onReload={load.retry} />
       }}
     </Loaded>
   )
@@ -146,7 +146,9 @@ const sameText = (typed: string, stored: string) => typed.trim() === stored.trim
  * The form of a document, to create a record or to edit one. The state and the accounts a field
  * points at have no control here: they change with the actions of the detail (change 0-3-1, decision 14).
  */
-function DocumentForm({ document, record, onReload }: DocumentFormProps) {
+function DocumentForm({ document, record: latest, onReload }: DocumentFormProps) {
+  // The one the person started from: against it is told what they changed and whether somebody else did too.
+  const [record] = useState(latest)
   const status = record ? statusOf(document, record) : null
   // Only what has a control can be asked for, and only there can a rejection be said under its field.
   // While the record is in a state that requires a field, the form asks for it like any required one.
@@ -155,8 +157,12 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
     .filter((field) => !field.readOnly && (record ? hasControl(field) : field.inCreate !== false))
     .map((field) => (status !== null && field.requiredIn?.includes(status) ? { ...field, required: true } : field))
   /** What a record points at through a field, when it points at a value of a catalog. */
-  const pointed = (field: (typeof fields)[number]) =>
-    field.type === 'reference' && record ? (record[field.name] as ValueReference | null) : null
+  const pointed = (field: (typeof fields)[number]) => {
+    if (field.type !== 'reference' || !record) return null
+    const [was, now] = [record, latest].map((one) => (one?.[field.name] ?? null) as ValueReference | null)
+    // The same value may come with its name in another language.
+    return now?.id === was?.id ? now! : was!
+  }
   const stored = (field: (typeof fields)[number]) =>
     field.type === 'reference' ? (pointed(field)?.id ?? '') : record ? textOf(record, field.name) : (field.default ?? shownAtFirst(field))
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((field) => [field.name, stored(field)])))

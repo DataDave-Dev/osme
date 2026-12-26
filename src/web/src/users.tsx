@@ -10,7 +10,7 @@ import { Loaded } from './screens'
 import { useAccount } from './session'
 import { ScreenHeader } from './shell'
 import { Notice, ScreenMessage, Tag } from './ui'
-import { useLoad } from './useLoad'
+import { useLoad, useLoaded } from './useLoad'
 import { useReviewGuard } from './useReviewGuard'
 
 type AccountState = 'inactive' | 'locked' | 'temporary' | 'active'
@@ -126,7 +126,7 @@ export function UsersScreen() {
 
 function UsersTable({ initial }: { initial: UserAccount[] }) {
   const me = useAccount()
-  const [users, setUsers] = useState(initial)
+  const [users, setUsers] = useLoaded(initial)
   /** The account whose deactivation is being confirmed, in its own row. */
   const [confirming, setConfirming] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
@@ -516,7 +516,7 @@ export function UserScreen({ id, action }: { id: string; action?: string }) {
 
 function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: NamedRole[]; action?: string }) {
   const me = useAccount()
-  const [user, setUser] = useState(initial)
+  const [user, setUser] = useLoaded(initial)
   const [chosen, setChosen] = useState(() => initial.roles.map((role) => role.id))
   const [asking, setAsking] = useState<'deactivate' | 'password' | null>(action === 'password' ? 'password' : null)
   const [temporary, setTemporary] = useState('')
