@@ -50,7 +50,7 @@ Detalle completo: `documents/proceso/openspec.md`.
 Un change no se da por terminado, ni pasa a pull request como terminado, hasta cumplir `documents/proceso/calidad.md`:
 
 - **Todos los criterios, con evidencia** anotada con fecha en el `tasks.md` del change: compilación sin advertencias, todas las pruebas, lint, trazabilidad de cada escenario a su prueba, ningún pendiente de autorizar, comprobación manual en equipo real y reglas de arquitectura verificadas.
-- **Revisión de seguridad y de código por un agente distinto**, sin el contexto de quien construyó. Los hallazgos críticos y altos impiden cerrar; los medios y bajos los decide un desarrollador, uno por uno.
+- **Revisión de seguridad y de código por un agente distinto**, sin el contexto de quien construyó. Es una vuelta completa y una comprobación corta de las correcciones. Los hallazgos críticos y altos impiden cerrar; los medios, y los bajos de seguridad o de pérdida de datos, los decide un desarrollador, uno por uno; los demás bajos van directo al backlog.
 - **El cierre lo firma un desarrollador**, con nombre y fecha. Un agente no se aprueba a sí mismo ni firma.
 - Si un criterio no se pudo comprobar, se dice así; no se marca como cumplido.
 

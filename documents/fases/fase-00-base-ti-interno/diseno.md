@@ -97,7 +97,7 @@ Levanta tickets (formulario o correo), ve el estado de los suyos, consulta la ba
 - **Organización [D]**: varias empresas, sucursales, departamentos y directorio de empleados.
 - **TI interno con varias empresas [D]**: configurable. De fábrica una sola mesa atiende a todas (mismos técnicos, misma base de conocimiento, equipos transferibles entre empresas); se puede separar por empresa.
 - **Red [D]**: de fábrica funciona en la red local, con conexión cifrada y un nombre fijo (las etiquetas QR llevan esa dirección impresa). El acceso desde internet es opcional, con guía paso a paso.
-- **Firma de paquetes [D]**: la verificación existe desde la 0.1. Los paquetes oficiales van firmados por el proyecto; un administrador puede instalar uno sin firma, con advertencia clara.
+- **Firma de paquetes [D]**: la verificación llega junto con instalar paquetes desde archivo, en la 0.7 ([decisión 0044](../../decisiones/0044-la-0-1-solo-instala.md)). Los paquetes oficiales van firmados por el proyecto; un administrador puede instalar uno sin firma, con advertencia clara.
 - **Idiomas [D]**: español e inglés desde el inicio.
 - **Configuración por pantalla [D]**: campos personalizados, flujos de estados con aprobaciones, formatos de impresión/PDF y reglas automáticas ("si pasa X, haz Y").
   - Profundidad en esta fase **[D]**: sólida, sin diseñador visual. Formatos: plantillas editables con logo, textos y campos a insertar. Reglas: se arman eligiendo de listas (cuándo, condiciones, qué hacer). Los diseñadores visuales llegan en fases posteriores.
@@ -162,7 +162,7 @@ El alcance es de DataDave-Dev; el corte en entregas y su orden también están a
 | **0.4 Equipos** | Registro, asignación con historial, licencias, garantías, historial por equipo, etiquetas QR y carta responsiva (primer formato de impresión) |
 | **0.5 Configuración** | Campos personalizados, flujos de estados, reglas automáticas, editor de formatos de impresión y tiempos de atención |
 | **0.6 Conocimiento y tableros** | Base de conocimiento y tableros de indicadores |
-| **0.7 Instalación completa e integración** | Actualizador, respaldos, paquetes de servidor para Linux y Mac; webhooks e importar/exportar; avisos por Telegram y WhatsApp (API oficial) |
+| **0.7 Instalación completa e integración** | Actualizador, respaldos, paquetes de servidor para Linux y Mac; instalar paquetes desde archivo con verificación de firma; webhooks e importar/exportar; avisos por Telegram y WhatsApp (API oficial) |
 
 Dentro de las entregas **[D]**:
 

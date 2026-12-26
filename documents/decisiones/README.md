@@ -47,3 +47,5 @@ Una decisión por archivo: qué se decidió, por qué y qué se descartó. Los n
 | 0041 | [Comentarios, notas internas y adjuntos como piezas del núcleo](0041-comentarios-y-adjuntos.md) |
 | 0042 | [Catálogos configurables: lo que se construyó con la prioridad](0042-catalogos-lo-construido.md) |
 | 0043 | [Traducciones por paquete, idioma en el navegador e interfaz adaptable a celular](0043-traducciones-y-celular.md) |
+| 0044 | [La entrega 0.1 lleva solo el instalador; instalar paquetes desde archivo va después](0044-la-0-1-solo-instala.md) |
+| 0045 | [Cierres más ligeros: una vuelta de revisión y los hallazgos bajos al backlog](0045-cierres-mas-ligeros.md) |

@@ -1,6 +1,6 @@
 # 0028 — Proceso de calidad: un change se cierra con criterios, revisión independiente y firma
 
-Fecha: 2026-11-28 · Estado: decidido · Decidió: DataDave-Dev · Relacionado: [proceso de calidad](../proceso/calidad.md), [Scrum](../proceso/scrum.md), [OpenSpec](../proceso/openspec.md), change `0-2-1`
+Fecha: 2026-11-28 · Estado: decidido, reemplazado en parte por [0045](0045-cierres-mas-ligeros.md) (punto 3, solo los hallazgos bajos) · Decidió: DataDave-Dev · Relacionado: [proceso de calidad](../proceso/calidad.md), [Scrum](../proceso/scrum.md), [OpenSpec](../proceso/openspec.md), change `0-2-1`
 
 ## Decisión
 

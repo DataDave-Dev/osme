@@ -1,6 +1,6 @@
 # Forma de trabajo: calidad y definición de terminado
 
-Fecha: 2026-11-28 · Estado: **decidido** lo marcado **[D]**; lo marcado **[P]** es propuesta sin autorizar · Decidió: DataDave-Dev · Relacionado: [decisión 0028](../decisiones/0028-proceso-de-calidad.md), [Scrum](scrum.md), [OpenSpec](openspec.md)
+Fecha: 2026-11-28 · Estado: **decidido** lo marcado **[D]**; lo marcado **[P]** es propuesta sin autorizar · Decidió: DataDave-Dev · Relacionado: [decisión 0028](../decisiones/0028-proceso-de-calidad.md), [decisión 0045](../decisiones/0045-cierres-mas-ligeros.md), [Scrum](scrum.md), [OpenSpec](openspec.md)
 
 Nada se da por terminado porque "ya funciona". Un change se cierra cuando cumple los criterios de este documento, cada uno con su evidencia, y un desarrollador lo firma.
 
@@ -9,7 +9,7 @@ Nada se da por terminado porque "ya funciona". Un change se cierra cuando cumple
 Tres pasos, en este orden:
 
 1. **Quien construyó** corre todos los criterios y anota la evidencia.
-2. **Un agente distinto, sin el contexto del primero,** revisa el código y la seguridad. Recibe el código y las specs, no las conclusiones de quien construyó.
+2. **Un agente distinto, sin el contexto del primero,** revisa el código y la seguridad. Recibe el código y las specs, no las conclusiones de quien construyó. Es una sola vuelta completa; después, una comprobación corta mira solo las correcciones.
 3. **Un desarrollador** lee el informe y firma el cierre con su nombre y la fecha.
 
 Quien construyó no se aprueba a sí mismo, y un agente no firma el cierre.
@@ -28,7 +28,7 @@ Un change no se cierra, ni pasa a pull request como terminado, si falta alguno.
 | 6 | **Comprobación manual en equipo real** | Lo que la persona ve se recorre a mano en un navegador real, y en celular cuando aplique, anotado con fecha y con quién lo hizo |
 | 7 | **Reglas de arquitectura verificadas** | La lista de la sección 3, punto por punto |
 | 8 | **Revisión de seguridad** | Informe del agente independiente, según la sección 4 |
-| 9 | **Revisión de código** | Informe del agente independiente; lo que señale se corrige o se decide |
+| 9 | **Revisión de código** | Informe del agente independiente, según la sección 4 |
 
 Los criterios 3 y 4 quedaron precisados por David De Leon (DataDave-Dev) el 2026-11-30, al cerrar el change `0-2-1` (su decisión 29): lint limpio no admite advertencias conocidas, y un escenario parcial no se acepta como deuda.
 
@@ -46,14 +46,15 @@ Las reglas son las de `AGENTS.md` y `documents/arquitectura/`; aquí solo se lis
 - **Nada de un país en el núcleo** ni en módulos genéricos.
 - **Seguridad básica.** Sin secretos en el código, SQL con parámetros, y validado todo lo que entra por la API.
 
-## 4. Revisión de seguridad **[D]**
+## 4. Revisión de seguridad y de código **[D]**
 
-Cada hallazgo lleva gravedad, archivo y línea, un escenario concreto de ataque y la corrección mínima.
+Cada hallazgo lleva gravedad, si es de seguridad o de pérdida de datos, archivo y línea, un caso concreto (en seguridad, el ataque) y la corrección mínima.
 
 | Gravedad | Qué pasa |
 |---|---|
 | **Crítico** y **alto** | Impiden cerrar el change. Se corrigen antes |
-| **Medio** y **bajo** | No impiden cerrar. Quedan anotados y un desarrollador decide cada uno: corregir ya, llevar al backlog o aceptar el riesgo por escrito |
+| **Medio**, y **bajo** de seguridad o de pérdida de datos | No impiden cerrar. Quedan anotados y un desarrollador decide cada uno: corregir ya, llevar al backlog o aceptar el riesgo por escrito |
+| **Bajo**, los demás | Van directo al backlog |
 
 Ningún hallazgo queda sin decisión: "anotado" no es "resuelto".
 
