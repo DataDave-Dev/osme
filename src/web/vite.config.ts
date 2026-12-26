@@ -13,7 +13,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/test-setup.ts',
-    include: ['src/**/*.test.tsx'],
+    include: ['src/**/*.test.tsx', 'lint.test.ts'],
     restoreMocks: true,
     // Styles are read as text by the test that checks nothing points outside the installation.
     css: true,

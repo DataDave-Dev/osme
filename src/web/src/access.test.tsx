@@ -475,6 +475,7 @@ test('going back keeps what was typed in every step', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
   expect(screen.getByLabelText('Nombre')).toHaveValue('Ana')
+  expect(screen.getByLabelText('Apellido paterno')).toHaveValue('Admin')
 
   await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
   expect(screen.getByLabelText('Nombre de la empresa')).toHaveValue('Acme')
