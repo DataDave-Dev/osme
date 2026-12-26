@@ -50,6 +50,19 @@ public class PackageLoaderTests
     }
 
     [Fact]
+    public void Skips_and_logs_a_package_whose_texts_cannot_be_read_and_loads_the_rest()
+    {
+        var logger = new CapturingLogger();
+
+        var loaded = PackageLoader.Load(Repo.HalfReadablePackages, logger);
+
+        Assert.Equal(["core", "anglo", "polyglot"], loaded.Select(p => p.Manifest.Name));
+        // Which package, which file and where in it.
+        Assert.Contains(logger.Entries, e =>
+            e.Level == LogLevel.Warning && e.Message.Contains("garbled") && e.Message.Contains("locales/en.json") && e.Message.Contains("LineNumber: 2"));
+    }
+
+    [Fact]
     public void An_empty_folder_loads_only_the_core()
     {
         var empty = Directory.CreateTempSubdirectory("osme-packages-").FullName;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { expect, type Page } from '@playwright/test'
-import { changeTemporaryPassword, raiseTicket, requester, signIn, technician, test } from './support.ts'
+import { raiseTicket, requester, signIn, technician, test } from './support.ts'
 
 // What a PNG starts with, and enough after it: the server reads what a file is from its content.
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(56)])
@@ -61,8 +61,7 @@ test('a requester comments and attaches, the technician answers and leaves an in
   const deskBrowser = await browser.newContext({ baseURL, ignoreHTTPSErrors: true })
   const desk = await deskBrowser.newPage()
   const atDesk = talkOf(desk)
-  await signIn(desk, technician.username, technician.temporary)
-  await changeTemporaryPassword(desk, technician.temporary, technician.password)
+  await signIn(desk, technician.username, technician.password)
   await desk.getByRole('link', { name: title }).click()
   await expect(atDesk.conversation).toContainText('Sigue sin imprimir.')
   await expect(atDesk.conversation.getByRole('link', { name: 'Descargar captura.png' })).toBeVisible()

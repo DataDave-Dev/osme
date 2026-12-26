@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import type { ReactNode } from 'react'
 import type { FieldError } from './api'
-import { describeError, t } from './messages'
+import { describeError, type Said, t } from './messages'
 import { brokenPasswordRules, RULES, splitPasswordErrors } from './password-rules'
 import { standing } from './required'
 import { Notice } from './ui'
@@ -161,11 +161,11 @@ export function RepeatField({ password, ...props }: Omit<TextFieldProps, 'type' 
   )
 }
 
-export function FormProblem({ problem, children }: { problem: string; children?: ReactNode }) {
+export function FormProblem({ problem, children }: { problem: Said; children?: ReactNode }) {
   if (!problem) return null
   return (
     <Notice tone="danger" role="alert" className="form-problem">
-      <p>{problem}</p>
+      <p>{t(problem)}</p>
       {children}
     </Notice>
   )

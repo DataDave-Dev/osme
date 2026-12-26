@@ -39,7 +39,7 @@ public sealed class RolesApi(
                 if (!AccessApi.TryText(body, "name", out var name) || !TryGrants(body, out var grants)) return AccessApi.InvalidBody();
                 var actor = AccessApi.ActorOf(context);
                 var change = await roles.CreateAsync(name ?? "", grants ?? [], actor.Id, cancel, RequestLanguage.Resolve(context.Request));
-                if (change.Role is { } created) log.Info("{Actor} created role '{Role}'", actor.Username, created.Name);
+                if (change.Role is { } created) log.Info("{Actor} created role '{Role}' ({Id})", actor.Username, created.Name, created.Id);
                 return Answer(change, StatusCodes.Status201Created);
             }
         });
@@ -57,7 +57,7 @@ public sealed class RolesApi(
                     return AccessApi.InvalidBody();
                 var actor = AccessApi.ActorOf(context);
                 var change = await roles.UpdateAsync(roleId, name, grants, isActive, actor.Id, cancel, RequestLanguage.Resolve(context.Request));
-                if (change.Role is { } changed) log.Info("{Actor} changed role '{Role}'", actor.Username, changed.Name);
+                if (change.Role is { } changed) log.Info("{Actor} changed role '{Role}' ({Id})", actor.Username, change.StoredName, changed.Id);
                 return Answer(change, StatusCodes.Status200OK);
             }
         });

@@ -1,0 +1,12 @@
+{
+  "package.label": "Fruit shop",
+  "docs.fruit.label": "Fruit",
+  "docs.fruit.plural": "Fruits",
+  "docs.fruit.description": "What is sold today.",
+  "docs.fruit.fields.kind.label": "Kind",
+  "docs.fruit.fields.kind.options.apple": "Apple",
+  "docs.fruit.fields.kind.options.pear": "Pear",
+  "docs.fruit.states.fresh": "Fresh",
+  "docs.fruit.states.gone": "Gone",
+  "docs.fruit.transitions.fresh.gone": "Throw away"
+}

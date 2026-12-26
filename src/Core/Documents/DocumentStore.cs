@@ -81,13 +81,11 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
         return tr.Get(lang, $"docs.{parts[1]}.values.{parts[2]}", storedName);
     }
 
-    private bool MatchesAnyFactoryTranslation(string? origin, string candidate)
+    /// <summary>The names a factory value is shown by, one for each language its package brings.</summary>
+    private IEnumerable<string> FactoryNames(string origin)
     {
-        if (string.IsNullOrEmpty(origin)) return false;
         var parts = origin.Split('.', 3);
-        if (parts.Length != 3 || !_translations.TryGetValue(parts[0], out var tr)) return false;
-        var key = $"docs.{parts[1]}.values.{parts[2]}";
-        return tr.AllTranslationsOf(key).Any(t => string.Equals(t, candidate, StringComparison.OrdinalIgnoreCase));
+        return parts.Length == 3 && _translations.TryGetValue(parts[0], out var tr) ? tr.AllTranslationsOf($"docs.{parts[1]}.values.{parts[2]}") : [];
     }
 
     private async Task<bool> HasFactoryNameConflictAsync(
@@ -102,7 +100,7 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
         await using var reader = await cmd.ExecuteReaderAsync(cancel);
         while (await reader.ReadAsync(cancel))
         {
-            if (MatchesAnyFactoryTranslation(reader.GetString(0), name)) return true;
+            if (FactoryNames(reader.GetString(0)).Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
         }
         return false;
     }
@@ -362,7 +360,7 @@ public sealed partial class DocumentStore(NpgsqlDataSource dataSource, TimeProvi
         var decided = new Dictionary<string, string?>(sent);
         if (document.IsCatalog && !currentIsRenamed && currentOrigin is not null
             && decided.TryGetValue(DocumentModelBuilder.Name, out var sentName) && sentName is not null
-            && (sentName == current[DocumentModelBuilder.Name] || MatchesAnyFactoryTranslation(currentOrigin, sentName)))
+            && (sentName == current[DocumentModelBuilder.Name] || FactoryNames(currentOrigin).Contains(sentName)))
         {
             decided[DocumentModelBuilder.Name] = current[DocumentModelBuilder.Name];
         }

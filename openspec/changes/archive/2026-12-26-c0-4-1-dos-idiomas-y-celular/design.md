@@ -18,7 +18,7 @@ Lo que ya existe y se reutiliza:
 
 **Supuesto, sin verificar:**
 - Que `TimeZoneInfo.TryFindSystemTimeZoneById` en el runtime .NET del proyecto convierte sin diferencia identificadores IANA enviados por el navegador (como `America/Mexico_City`) tanto en Windows como en el contenedor Linux de integración continua.
-- Que analizar los archivos `.tsx` con el compilador de TypeScript (`ts.createSourceFile`) dentro de `vitest` recorre toda la interfaz en menos de un segundo sin agregar dependencias a `package.json`.
+- Que analizar los archivos `.tsx` con el compilador de TypeScript (`ts.createSourceFile`) dentro de `vitest` recorre toda la interfaz en menos de un segundo sin agregar dependencias a `package.json`. **2026-12-26: no se cumplió.** TypeScript 7 ya no trae esa función para JavaScript; la revisión quedó como dice la decisión 15.4.
 
 ## Goals / Non-Goals
 
@@ -95,14 +95,14 @@ En pantalla angosta (`< 820 px`, donde las pantallas sin sesión pasan la mitad 
 - **[Guardar una edición en inglés sobre un valor de fábrica o rol no renombrado podría marcarlo como renombrado por error]** → si el formulario de edición abre en inglés con `"Low"` y la persona solo cambia el tono a `"success"` y guarda, envía `name: "Low"`, que difiere del `"Baja"` guardado en la base. Mitigación (propuesta 9): al editar un registro con `origin` e `is_renamed = false`, el servidor considera que el nombre **no cambió** si el texto recibido coincide (tras normalizar) con el nombre guardado en la base **o** con la traducción de fábrica de ese `origin` en cualquiera de los idiomas cargados del paquete; solo si es distinto pasa `is_renamed` a `true` y actualiza `name`.
 - **[Un valor o rol creado por el cliente puede llamarse igual que la traducción a otro idioma de uno de fábrica]** → la base guarda `"Alta"` en `itdesk.priority`; si un administrador crea un valor propio llamado `"High"`, el índice `uq_priority__name` sobre `lower(name)` lo permite, y quien vea en inglés verá dos `"High"` hasta que renombre uno. Mitigación (propuesta 10): al dar de alta o renombrar en un catálogo o en roles, comprobar además en el servidor que el nombre no coincida (sin distinguir mayúsculas) con ninguna traducción de fábrica de un registro del mismo catálogo/tabla que siga con `is_renamed = false`, rechazándolo con `name_taken` / `taken`.
 - **[Las pruebas de navegador están a una entrada del límite de 10 entradas por minuto]** (issue #35) → los recorridos e2e de cambio de idioma y de vista móvil reutilizan la sesión ya abierta en `ticket.spec.ts` (o cambian el idioma sin cerrar sesión), sin sumar inicios de sesión nuevos en `access.spec.ts`.
-- **[Falsos positivos o huecos en la detección estática de texto fijo en JSX]** → si la prueba solo busca letras sueltas deja pasar atributos, y si revisa todo atributo rechaza `type="button"` o `className`. Mitigación (propuesta 13): inspeccionar con el AST de TypeScript todos los `JsxText` con letras o cifras visibles, las expresiones de cadena literales dentro de hijos JSX (`{'texto'}`) y la lista cerrada de atributos visibles al usuario (`aria-label`, `placeholder`, `title`, `alt`), excluyendo archivos `*.test.tsx`.
+- **[Falsos positivos o huecos en la detección estática de texto fijo en JSX]** → si la prueba solo busca letras sueltas deja pasar atributos, y si revisa todo atributo rechaza `type="button"` o `className`. Mitigación (decisión 15.4): el texto entre etiquetas lo revisa `oxlint`, que entiende JSX; los atributos que lee una persona y los textos elegidos dentro de una expresión los revisa una prueba, que ignora lo que pasa por `t(...)`.
 - **[En celular, dejar abierto el cajón lateral al agrandar la ventana o perder el foco con teclado]** → mientras el cajón móvil está abierto, atrapa o mantiene la navegación accesible con cierre por `Escape`, bloquea el desplazamiento del fondo y se cierra automáticamente si la ruta cambia o la ventana supera 767 px.
 
 ## Migration Plan
 
-1. Al arrancar el servidor, `CoreSchema.EnsureAsync` ejecuta:
-   - `ALTER TABLE core.role ADD COLUMN IF NOT EXISTS is_renamed boolean NOT NULL DEFAULT false;`
-   - Después de cargar paquetes y antes o durante `Roles.SeedAsync`, una pasada idempotente actualiza `is_renamed = true` en las filas existentes de `core.role` con `origin IS NOT NULL AND NOT is_system AND NOT is_renamed` cuyo `name` actual sea distinto de la etiqueta base declarada por su `FactoryRole` (por ejemplo, roles de fábrica que el cliente ya había renombrado antes de este change, o que nacieron con sufijo `(paquete)` por choque de nombre).
+1. Al arrancar el servidor:
+   - En una instalación nueva, `core.role` nace con `is_renamed boolean NOT NULL DEFAULT false`.
+   - En una anterior, la columna la agrega `Roles.SeedAsync`, ya con los paquetes cargados, y **en ese mismo momento y una sola vez** decide qué roles de fábrica estaban renombrados: los que no se llaman como los declara su paquete. Un rol cuyo paquete no está cargado cuenta como renombrado, para no tapar con una traducción un nombre del cliente (ajustado el 2026-12-26, decisión 15.3).
 2. No se elimina ni altera el tipo de ninguna columna existente: cumple `documents/arquitectura/base-de-datos.md`.
 3. **Vuelta atrás:** un servidor anterior ignora `core.role.is_renamed` (tiene `DEFAULT false`) y sigue funcionando sobre la misma base sin restaurar respaldo.
 
@@ -144,14 +144,15 @@ Las autorizó David De Leon (DataDave-Dev) el 2026-12-10, todas tal como se prop
     - En `core.role` se agrega `is_renamed boolean NOT NULL DEFAULT false` (ver Migration Plan). El rol `core.administrator` (`is_system = true`, que nunca se edita) se entrega traducido por el servidor (`"Administrador"` / `"Administrator"`).
     - Cuando se actualiza un valor de catálogo o un rol que tiene `origin IS NOT NULL` e `is_renamed = false`, si el `name` enviado (limpio) es igual al `name` guardado en la base **o** a cualquiera de las traducciones de fábrica de ese `origin` en el paquete, **no** se cambia `name` ni `is_renamed`; en caso contrario se guarda el `name` nuevo y `is_renamed = true`.
     - Cuando se crea o renombra un valor de catálogo o un rol, además del índice `uq_...__name` sobre `lower(name)`, el servidor rechaza con `name_taken` (en catálogos) o `taken` (en roles) si el nombre coincide sin distinguir mayúsculas con alguna traducción de fábrica (`es` o `en`) de otro registro de esa misma tabla que siga con `is_renamed = false`.
-11. **Siembra en instalaciones nuevas.** La base sigue sembrando en `name` el texto base (`es`) cuando nacen los roles y valores de fábrica, con `is_renamed = false`, porque la lectura traduce dinámicamente por `origin` mientras `is_renamed = false`. Si en una siembra de rol de fábrica el nombre base ya estuviera ocupado y se le agrega el sufijo ` (<paquete>)`, ese rol nace con `is_renamed = true` para que su sufijo desambiguador no se oculte.
+    - *Precisado el 2026-12-26 (decisión 15): el nombre del rol de administrador también está protegido; cambiar solo mayúsculas y minúsculas sí es renombrar; y a un registro solo se le revisa el nombre cuando de verdad lo cambia.*
+11. **Siembra en instalaciones nuevas.** La base sigue sembrando en `name` el texto base (`es`) cuando nacen los roles y valores de fábrica, con `is_renamed = false`, porque la lectura traduce dinámicamente por `origin` mientras `is_renamed = false`. Si en una siembra de rol de fábrica el nombre base ya estuviera ocupado y se le agrega el sufijo ` (<paquete>)`, ese rol nace con `is_renamed = true` para que su sufijo desambiguador no se oculte. *Precisado el 2026-12-26 (decisión 15.5): "ocupado" se mira en los dos idiomas, y la misma regla vale para los valores de catálogo.*
 12. **Verificación automática en el servidor (`TranslationTests`).** Una suite en `dotnet test` carga `Osme.Core` y todos los paquetes oficiales de `src/Modules/` (hoy `ItDesk`) y comprueba:
     - Que cada uno trae `locales/es.json` y `locales/en.json` con exactamente el mismo conjunto de claves y ningún valor en blanco.
     - Que cada `[Package]`, `[FactoryRole]`, `[Document]` (con su plural y descripción cuando los declara), `[Field]`, opción de `[Field]`, `[State]`, `[Transition]` y `[FactoryValue]` tiene su clave presente en `es` y en `en`.
     - Que las cadenas con marcadores `{0}` / `{name}` conservan los mismos marcadores en ambos idiomas.
 13. **Verificación automática en la interfaz (`translations.test.ts`).** Una suite en `vitest` comprueba:
     - Que `locales/es.ts` y `locales/en.ts` tienen exactamente las mismas claves, ningún valor vacío y los mismos marcadores `{param}` en cada clave.
-    - Analizando con `ts.createSourceFile` todos los archivos `src/web/src/**/*.{ts,tsx}` (excepto `*.test.{ts,tsx}` y `locales/*.ts`), que ningún componente contiene `JsxText` con letras visibles, literales de texto directos como hijos JSX, ni literales de texto fijos en los atributos `aria-label`, `placeholder`, `title` o `alt`.
+    - Analizando con `ts.createSourceFile` todos los archivos `src/web/src/**/*.{ts,tsx}` (excepto `*.test.{ts,tsx}` y `locales/*.ts`), que ningún componente contiene `JsxText` con letras visibles, literales de texto directos como hijos JSX, ni literales de texto fijos en los atributos `aria-label`, `placeholder`, `title` o `alt`. *Reemplazado el 2026-12-26 (decisión 15.4) por una regla de `oxlint` y una prueba de los atributos.*
 14. **Comportamiento exacto de barra superior y cajón lateral en `< 768 px`.**
     - En `< 768 px`, la barra superior muestra: botón de menú (`>= 44×44 px`, `aria-expanded`, `aria-controls`), logo/nombre compacto, selector/menú de cuenta con las iniciales (`>= 44×44 px`; el nombre largo de la empresa y el nombre completo junto a las iniciales se ocultan de la barra superior y siguen visibles dentro del menú de cuenta para que en 320 px nada desborde ni se trunque encima de otro control).
     - El cajón lateral mide `min(280px, calc(100vw - 48px))`, entra desde la izquierda sobre un velo oscuro (`backdrop`), lleva arriba el campo de búsqueda de opciones y un botón de cerrar (`>= 44×44 px`), mueve el foco al abrirse, devuelve el foco al botón del encabezado al cerrarse con `Escape` o con el botón cerrar, y se cierra solo al activar cualquier enlace de navegación. Respeta `prefers-reduced-motion` (fundido sin deslizamiento, como pide `interfaz.md`, sección 4).
@@ -171,6 +172,71 @@ Ninguna. Las dieciocho quedaron autorizadas el 2026-12-10 (decisión 12).
 - **Fechas y números reactivos (`1A`).** `records.ts` delega `formatDateTime` y `formatSize` a `format.ts` usando `getLanguage()` en cada renderizado en lugar de congelar un `Intl.DateTimeFormat` al cargar el módulo. `useLoad` incluye el idioma activo en la clave de petición y usa la clave base como `family` por omisión para recargar datos traducidos del servidor sin desmontar la pantalla. `changeLogExportUrl` incluye `lang` y `tz`.
 - **Calendario propio bilingüe (`1A`).** Se reemplaza `<input type="date">` en `ChangeLogScreen` por `DateField` (`date-picker.tsx`), con entrada `dd/mm/aaaa` en español y `mm/dd/aaaa` en inglés y calendario flotante traducido al idioma activo (inicio en lunes en `es` y domingo en `en`).
 - **Posición del botón de barra lateral y variables CSS (`2.1-A`, `2.2-A`).** En `.app-header` el botón `<PanelLeft />` pasa inmediatamente después del logo y del rótulo de módulo (cuando existe), manteniendo la barra lateral y el cajón móvil abriendo desde la izquierda (`margin-left: auto` en `.account` para móvil y `margin-left: 0` en `.sidebar` en `< 768 px`). Se corrigen las variables CSS indefinidas en `styles.css` usando los tokens reales de `:root`.
+
+### Decisión 14: La barra lateral va a la izquierda desde 768 px (`2026-12-26`, David De Leon)
+- **Qué se vio.** Entre 768 y 820 px la barra abierta se ponía arriba del contenido y ocupaba casi media pantalla. Venía de antes de este change y ninguna spec lo cubría.
+- **Decidido.** Desde 768 px la barra va a la izquierda, como en escritorio. A 768 px quedan unos 520 px para el contenido, y las tablas anchas se desplazan dentro de su tarjeta.
+- **Descartado.** Usar el cajón hasta 820 px, que cambiaba el límite de 768 px de la decisión 8, y llevarlo al backlog.
+
+### Decisión 15: Qué se hace con lo que encontraron las revisiones (`2026-12-26`, David De Leon)
+
+Las revisiones de seguridad y de código (tarea 10.5) y la trazabilidad (10.2) dejaron un hallazgo alto, medios y bajos. El alto (cambiar de idioma borraba lo escrito en algunos formularios) se corrigió sin preguntar, porque impedía cerrar. Lo demás lo decidió David De Leon, con opciones a la vista:
+
+1. **Los nueve medios se corrigen aquí.**
+   - Los avisos ya mostrados pasan al idioma nuevo: la pantalla guarda qué decir, no la frase.
+   - Ningún otro rol puede llamarse "Administrador" ni "Administrator".
+   - Un rol del cliente que ya se llamaba como la traducción de uno de fábrica se puede seguir editando.
+   - Al crear, cambiar, bloquear o desactivar una cuenta, sus roles vuelven en el idioma pedido.
+   - El idioma lo manda la pestaña donde se eligió: ni otra pestaña ni un navegador sin almacenamiento mezclan idiomas.
+   - El encabezado de la fecha del CSV dice la zona horaria, como el del libro de Excel.
+   - El calendario no se sale por la derecha.
+   - El calendario se usa completo con teclado y lector de pantalla.
+   - En celular, un título largo sin espacios se parte en vez de ensanchar la pantalla.
+2. **Los once bajos se corrigen aquí.**
+   - El cajón retiene el teclado y el desplazamiento, se cierra con "atrás" del navegador y olvida la búsqueda al cerrarse.
+   - Al elegir idioma en el menú de la cuenta, el cursor vuelve a su botón.
+   - Una fecha que no existe, o fuera del rango, se queda a la vista con el motivo, y no filtra.
+   - Los roles van en el orden alfabético del nombre que se muestra.
+   - Qué roles de fábrica estaban renombrados se decide una sola vez, al agregar la columna: una corrección de la etiqueta en el paquete no los marca.
+   - Cambiar solo mayúsculas y minúsculas de un nombre sí se guarda.
+   - Cifras y mes llevan el formato del idioma ("10.000", "Diciembre de 2026").
+   - Sin zona horaria válida, la exportación nombra la zona del servidor y no su diferencia de hoy.
+   - `tz` solo acepta nombres de la lista IANA.
+   - El registro del servidor nombra un rol por su nombre guardado y su identificador, no por la traducción.
+   - El nombre de un rol no acepta caracteres invisibles.
+   - Además, la columna con el nombre y los apellidos se titula "Nombre completo".
+3. **Fórmulas en el CSV: se corrige aquí.** Un valor con `;`, tabulador o salto de línea seguido de `=`, `+`, `-` o `@` abre una celda nueva en una hoja que separa por punto y coma. Ese signo lleva ahora también un apóstrofo delante. **Descartado:** dejarlo para otro change.
+4. **Textos fijos: regla de `oxlint`.** `react/jsx-no-literals`, ya instalada, revisa el texto entre etiquetas dentro de `pnpm lint`. Los atributos y los textos elegidos dentro de una expresión los sigue revisando `translations.test.tsx`, que ahora nombra la pantalla y el texto. **Descartado:** traer otro analizador de TypeScript como dependencia nueva.
+5. **Siembra: la misma regla en ambos idiomas.** Al crear un rol o un valor de fábrica, su nombre se compara en los dos idiomas. El rol cuyo nombre ya está tomado llega con su paquete entre paréntesis; el valor no se crea, y el registro del servidor lo dice.
+6. **Traducciones que no se pueden leer: no se carga ese paquete.** El servidor arranca, salta el paquete y nombra en el registro el archivo y el lugar del error. **Descartado:** cargarlo sin traducciones y detener el servidor.
+7. **Bitácora: traducido si sigue intacto.** El nombre de un valor de fábrica que nadie renombró se lee en el idioma pedido; en cuanto se renombra, los cambios se cuentan con los nombres guardados. **Descartado:** mostrar siempre el nombre guardado.
+
+Al escribir la prueba del escenario "Mensaje de rechazo en el idioma elegido" se vio que un guardado rechazado por falta de permiso decía "No se pudo guardar". La spec pide leer el motivo, así que ahora dice "Tu cuenta no tiene permiso para esto.", texto que ya existía.
+
+### Decisión 16: Qué se hace con lo que encontró la segunda revisión (`2026-12-26`, David De Leon)
+
+Con la decisión 15 ya construida, tres agentes distintos y sin contexto revisaron seguridad, código y trazabilidad: cero hallazgos críticos, cero altos, uno medio y trece bajos, dos de ellos señalados en ambas revisiones.
+
+**Corregidos sin preguntar, porque incumplían lo ya decidido o la spec:**
+
+- El registro del servidor nombra un rol de fábrica por su nombre guardado (15.2).
+- `tz` rechaza los nombres de Windows (`UTC-11`) y los archivos `posix`, `right` y `posixrules` del sistema, que no son de la lista IANA (15.2).
+- El calendario se mide contra lo que se ve, sin contar la barra de desplazamiento (15.1).
+- Los roles de la sesión van en el orden del nombre que se muestra (15.2).
+
+**Decididos por David De Leon, con opciones a la vista:**
+
+1. **El medio y los dos bajos donde cambiar de idioma podía perder o pisar un dato: se corrigen aquí.**
+   - Una respuesta que se cruzó con un guardado no se usa: se vuelve a pedir. Vale para toda la interfaz, en `useLoad`.
+   - Una acción a medias se envía con la versión del registro que había al abrirla.
+   - Lo marcado en una cuenta o en un rol se combina con lo que acaba de llegar: lo que la persona tocó se queda y lo demás sigue al servidor. Roles y cuentas siguen sin llevar versión: dos personas que guardan a la vez, sin cambiar de idioma, todavía pueden pisarse. Eso es de antes de este change.
+2. **Los cinco bajos sueltos: se corrigen aquí.** Fecha que solo existe en el otro idioma; Limpiar con una fecha equivocada; recargar con el cajón abierto; nombre de fábrica al editar un valor de catálogo; espacios o comillas antes del signo de una fórmula en el CSV.
+3. **Textos fijos: se escribe el límite.** La verificación no ve un texto guardado en una variable, una lista o una función y dibujado después. La spec lo dice y esos casos se buscan en la revisión de código. **Descartado:** hacer fallar todo literal con espacio o mayúscula inicial, por la lista de excepciones que habría que mantener.
+4. **Paquete que no carga: se acepta.** Mientras un paquete está caído, el servidor no sabe cómo se llaman sus roles en el otro idioma y alguien podría crear uno con ese nombre; al volver el paquete habría dos iguales en ese idioma. Es muy raro y se arregla renombrando uno. **Descartado:** avisar en el registro al arrancar.
+
+**Al comprobar estas correcciones**, los mismos revisores las dieron por cerradas y encontraron tres bajos que las dejaban incompletas. Se corrigieron sin preguntar, porque lo que debía pasar ya estaba decidido: una recarga y un guardado que llegan casi juntos ya no devuelven el dato anterior; `tz=localtime`, un archivo que traen algunos sistemas, se rechaza como los otros; y mientras una acción pide un dato, desactivar o reactivar un valor de catálogo espera como las demás acciones.
+
+**Sin comprobar:** cómo abren el CSV Excel, LibreOffice o Google Sheets reales, y si alguna versión toma por fórmula los signos de ancho completo (`＝`), que no llevan apóstrofo.
 
 ## Open Questions
 

@@ -6,7 +6,7 @@ El sistema SHALL ofrecer toda su interfaz, incluidas las pantallas sin sesión, 
 
 Cuando una persona abre el sistema en un navegador donde no ha elegido idioma, el sistema SHALL mostrarlo en español o en inglés según la preferencia del navegador, y en español cuando el navegador prefiera otro idioma.
 
-El sistema SHALL permitir cambiar entre español e inglés tanto en las pantallas sin sesión (entrada, alta inicial y cambio obligatorio de contraseña) como dentro de la aplicación desde el menú de la cuenta, SHALL recordar la elección en ese navegador y SHALL cambiar los textos de inmediato sin cerrar la sesión ni borrar lo que la persona haya escrito en un formulario abierto.
+El sistema SHALL permitir cambiar entre español e inglés tanto en las pantallas sin sesión (entrada, alta inicial y cambio obligatorio de contraseña) como dentro de la aplicación desde el menú de la cuenta, SHALL recordar la elección en ese navegador y SHALL cambiar los textos de inmediato sin cerrar la sesión ni borrar lo que la persona haya escrito en un formulario abierto. Cambiar el idioma NO SHALL devolver a la pantalla un dato anterior a lo ya guardado, ni ocultar que otra persona cambió el mismo registro.
 
 El sistema NO SHALL traducir el contenido capturado por personas (como nombres de empresa, nombres de personas, títulos, descripciones, soluciones, comentarios o nombres personalizados de roles y de valores de catálogo).
 
@@ -28,6 +28,33 @@ El sistema NO SHALL traducir el contenido capturado por personas (como nombres d
 - **THEN** la navegación, los encabezados, las etiquetas de documentos, campos, opciones, estados y transiciones y los avisos pasan de inmediato al idioma elegido
 - **AND** sigue con la misma sesión y ese navegador recuerda el idioma elegido
 
+#### Scenario: Cambiar de idioma con un aviso a la vista
+- **WHEN** hay en pantalla un aviso de algo hecho o rechazado y la persona cambia el idioma
+- **THEN** ese aviso pasa también al idioma elegido
+
+#### Scenario: Cambiar de idioma con una acción a medias que otra persona ya resolvió
+- **WHEN** alguien está llenando lo que pide una acción de un registro, otra persona guarda un cambio en ese registro, y la primera cambia el idioma y envía
+- **THEN** el sistema avisa que otra persona lo cambió y no guarda nada encima
+- **AND** lo escrito para esa acción se conserva al cambiar el idioma
+
+#### Scenario: Guardar justo después de cambiar de idioma
+- **WHEN** alguien cambia el idioma con cambios sin guardar y guarda antes de que lleguen los datos en el idioma nuevo
+- **THEN** la pantalla sigue mostrando lo que se guardó cuando esos datos llegan
+
+#### Scenario: Otra persona quita un rol o un permiso mientras la pantalla está abierta
+- **WHEN** alguien tiene abierta una cuenta o un rol, otra persona le quita un rol o un permiso, y la primera cambia el idioma y guarda
+- **THEN** lo que la otra persona quitó no se vuelve a dar
+- **AND** lo que la primera había marcado se conserva y se guarda
+
+#### Scenario: Nombre de fábrica al editarlo en otro idioma
+- **WHEN** alguien edita un valor de catálogo de fábrica sin tocar su nombre y cambia el idioma
+- **THEN** el campo muestra el nombre en el idioma elegido
+- **AND** al guardar otro campo, el nombre no cuenta como cambiado
+
+#### Scenario: Dos pestañas en idiomas distintos
+- **WHEN** alguien tiene el sistema abierto en dos pestañas y cambia el idioma en una
+- **THEN** la otra sigue entera en el suyo, sin mezclar los dos, hasta que se vuelva a abrir
+
 #### Scenario: El contenido capturado por personas no se traduce
 - **WHEN** alguien levanta un ticket con título y comentario en español y otra persona o la misma lo abre con la interfaz en inglés
 - **THEN** las etiquetas de los campos, los estados y las acciones se ven en inglés
@@ -46,6 +73,8 @@ El servidor SHALL entregar la lista de paquetes instalados y sus textos visibles
 
 Cuando un paquete cargado no incluya la traducción de un texto en el idioma pedido, el sistema SHALL mostrar en su lugar la traducción en inglés si el paquete la trae, luego la traducción en español si la trae y, solo cuando no traiga ninguna, el texto declarado por el paquete; NO SHALL fallar ni dejar el espacio vacío.
 
+El sistema NO SHALL cargar un paquete cuyo archivo de traducciones no se pueda leer, y SHALL dejar registrado qué archivo es y dónde está el error; los demás paquetes SHALL cargarse igual.
+
 #### Scenario: Un paquete nuevo se ve en inglés sin tocar el núcleo ni la interfaz
 - **WHEN** el servidor carga un paquete nuevo que incluye sus traducciones en español e inglés y una cuenta con permiso lo consulta en inglés
 - **THEN** el nombre del paquete, su documento, sus campos, sus estados y sus transiciones aparecen en inglés
@@ -59,6 +88,11 @@ Cuando un paquete cargado no incluya la traducción de un texto en el idioma ped
 #### Scenario: Paquete sin traducciones usa el texto declarado
 - **WHEN** el servidor carga un paquete que no incluye traducciones aparte y una persona lo consulta en cualquier idioma
 - **THEN** se muestran los textos de su declaración, sin error
+
+#### Scenario: Paquete con un archivo de traducciones ilegible
+- **WHEN** el servidor arranca con un paquete cuyo archivo de traducciones no se puede leer
+- **THEN** ese paquete no se carga y los demás sí
+- **AND** el registro del servidor nombra el paquete y el archivo
 
 #### Scenario: Lista de paquetes en el idioma pedido exige sesión
 - **WHEN** alguien sin sesión iniciada pide la lista de paquetes instalados en español o en inglés
@@ -80,7 +114,9 @@ Al cambiar de idioma, las fechas y cifras en pantalla SHALL pasar de inmediato a
 
 ### Requirement: Una verificación automática impide textos visibles sin traducir
 
-El proyecto SHALL contar con verificaciones automáticas que fallen cuando, en el núcleo, en cualquier módulo oficial o en la interfaz, exista un texto en español sin su par en inglés o en inglés sin su par en español, cuando algún texto traducido esté vacío o pierda sus marcadores variables, cuando un paquete oficial declare un documento, campo, opción, estado, transición, rol de fábrica o valor de fábrica sin traducción a ambos idiomas, o cuando la interfaz contenga un texto visible fijo fuera del sistema de traducciones.
+El proyecto SHALL contar con verificaciones automáticas que fallen cuando, en el núcleo, en cualquier módulo oficial o en la interfaz, exista un texto en español sin su par en inglés o en inglés sin su par en español, cuando algún texto traducido esté vacío o pierda sus marcadores variables, cuando un paquete oficial declare un documento, campo, opción, estado, transición, rol de fábrica o valor de fábrica sin traducción a ambos idiomas, o cuando la interfaz contenga un texto visible fijo fuera del sistema de traducciones, escrito entre etiquetas, en un atributo que se lee o se oye, o como alternativa dentro de una expresión.
+
+Un texto guardado antes en una variable, una lista o una función y dibujado después queda fuera de esa verificación automática y SHALL buscarse en la revisión de código.
 
 #### Scenario: Todo traducido en español e inglés
 - **WHEN** se ejecutan las verificaciones automáticas sobre el núcleo, TI interno y la interfaz con ambos idiomas completos
@@ -91,5 +127,5 @@ El proyecto SHALL contar con verificaciones automáticas que fallen cuando, en e
 - **THEN** la verificación falla nombrando la clave o declaración faltante
 
 #### Scenario: Texto visible escrito fijo en una pantalla
-- **WHEN** una pantalla de la interfaz incluye una palabra o frase visible escrita directamente fuera del sistema de traducciones y se ejecutan las verificaciones
+- **WHEN** una pantalla de la interfaz incluye una palabra o frase visible fuera del sistema de traducciones, entre etiquetas, en un atributo que se lee o como alternativa dentro de una expresión, y se ejecutan las verificaciones
 - **THEN** la verificación falla señalando la pantalla y el texto fijo

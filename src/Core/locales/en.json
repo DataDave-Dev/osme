@@ -9,7 +9,6 @@
   "catalog.position": "Order",
   "boolean.yes": "Yes",
   "boolean.no": "No",
-  "changelog.col.date": "Date",
   "changelog.col.date_tz": "Date ({tz})",
   "changelog.col.account": "Account",
   "changelog.col.document": "Document",

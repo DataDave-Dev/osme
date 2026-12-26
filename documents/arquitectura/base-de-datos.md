@@ -242,7 +242,16 @@ Desde el change 0-2-2 ([decisión 0029](../decisiones/0029-cuenta-de-sistema.md)
 - `given_name` y `first_surname` dejan de ser obligatorios en la columna: la cuenta de sistema no guarda nombre de persona. Para las cuentas de persona los sigue exigiendo la restricción `ck_user_account__person_name`: `CHECK (is_system OR (given_name IS NOT NULL AND first_surname IS NOT NULL))`.
 - La cuenta de sistema nace con `created_by` y `updated_by` vacíos: nadie la creó. La empresa y la cuenta personal que crea el alta inicial la llevan a ella en esas dos columnas.
 - `core.user_account` sigue sin `company_id`: es de la instalación, no de una empresa.
-- Una base creada por el change 0-2-1 gana la columna, la restricción y el índice al arrancar. Es el único caso en que el núcleo altera una tabla suya ya creada.
+- Una base creada por el change 0-2-1 gana la columna, la restricción y el índice al arrancar.
+
+## Nombres de fábrica en `core.role`
+
+Desde el change 0-4-1 ([decisión 0043](../decisiones/0043-traducciones-y-celular.md)):
+
+- `is_renamed`, `boolean NOT NULL DEFAULT false`, dice si el cliente cambió el nombre de un rol de fábrica. Es la misma columna que el motor pone a los valores de un catálogo.
+- La base guarda en `name` el texto en español con que nació el rol. Mientras `is_renamed` sea falso, el servidor entrega el nombre traducido según `origin`; cuando es verdadero, entrega `name` tal cual en todos los idiomas.
+- Un rol sin `origin` es del cliente: su `is_renamed` se queda en falso y su nombre nunca se traduce.
+- Una base anterior gana la columna al arrancar, después de cargar los paquetes. En ese momento, y una sola vez, queda en verdadero la de los roles de fábrica cuyo nombre ya era distinto del que declara su paquete, y la de los roles de un paquete que no está cargado.
 
 ## La bitácora de cambios
 

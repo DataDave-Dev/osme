@@ -327,6 +327,9 @@ export const en: Messages = {
   'error.name_taken': 'A value with that name already exists.',
   'error.inactive': 'That value is inactive. Choose another.',
   'error.not_found_reference': 'That value does not exist in the catalog.',
+  'error.no_such_date': 'That date does not exist. Type it as {format}.',
+  'error.date_before': 'Choose a date from {date} on.',
+  'error.date_after': 'Choose a date up to {date}.',
   'error.other': 'The value is not valid.',
 
   languageLabel: 'Language',

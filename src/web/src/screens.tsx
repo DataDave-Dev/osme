@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { Plus } from 'lucide-react'
 import { type FormEvent, useRef, useState } from 'react'
-import { api, ApiFailure, type DocumentDescription, type DocumentRecord, type FieldError, type ValueReference } from './api'
+import { api, ApiFailure, type DocumentDescription, type DocumentRecord, type FieldError, notSaved, type ValueReference } from './api'
 import { CatalogTable } from './catalog'
 import { FieldInput, FieldValue } from './fields'
 import { Loading } from './loading'
-import { describeError, t } from './messages'
+import { describeError, type Said, t } from './messages'
 import { listPath, newPath, recordPath } from './paths'
 import { isFinal, statusOf, textOf } from './records'
 import { focusField, hasControl, holdBack, isBlank, standing, standingProblem } from './required'
@@ -83,7 +83,7 @@ export function ListScreen({ documentKey, canCreate = true }: DocumentScreenProp
                     {records.map((record) => (
                       <tr key={record.id}>
                         {columns.map((field, index) => (
-                          <td key={field.name}>
+                          <td key={field.name} data-label={index > 0 ? field.label : undefined}>
                             {index === 0 ? (
                               <a href={recordPath(documentKey, record.id)}>
                                 <FieldValue field={field} value={record[field.name]} />
@@ -120,8 +120,8 @@ export function EditScreen({ documentKey, id }: DocumentScreenProps & { id: stri
       {([document, record]) => {
         if (!document.canUpdate) return <ScreenMessage tone="warning" role="alert"><p>{t('forbidden')}</p></ScreenMessage>
         if (isFinal(document, record)) return <ScreenMessage tone="warning" role="alert"><p>{t('finalState')}</p></ScreenMessage>
-        // A reload brings another version: the form starts over with what is stored now.
-        return <DocumentForm key={record.version} document={document} record={record} onReload={load.retry} />
+        // A reload shows it loading: the form starts over with what is stored now. Another language does not.
+        return <DocumentForm document={document} record={record} onReload={load.retry} />
       }}
     </Loaded>
   )
@@ -146,7 +146,9 @@ const sameText = (typed: string, stored: string) => typed.trim() === stored.trim
  * The form of a document, to create a record or to edit one. The state and the accounts a field
  * points at have no control here: they change with the actions of the detail (change 0-3-1, decision 14).
  */
-function DocumentForm({ document, record, onReload }: DocumentFormProps) {
+function DocumentForm({ document, record: latest, onReload }: DocumentFormProps) {
+  // The one the person started from: against it is told what they changed and whether somebody else did too.
+  const [record, setRecord] = useState(latest)
   const status = record ? statusOf(document, record) : null
   // Only what has a control can be asked for, and only there can a rejection be said under its field.
   // While the record is in a state that requires a field, the form asks for it like any required one.
@@ -155,14 +157,27 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
     .filter((field) => !field.readOnly && (record ? hasControl(field) : field.inCreate !== false))
     .map((field) => (status !== null && field.requiredIn?.includes(status) ? { ...field, required: true } : field))
   /** What a record points at through a field, when it points at a value of a catalog. */
-  const pointed = (field: (typeof fields)[number]) =>
-    field.type === 'reference' && record ? (record[field.name] as ValueReference | null) : null
+  const pointed = (field: (typeof fields)[number]) => {
+    if (field.type !== 'reference' || !record) return null
+    const [was, now] = [record, latest].map((one) => (one?.[field.name] ?? null) as ValueReference | null)
+    // The same value may come with its name in another language.
+    return now?.id === was?.id ? now! : was!
+  }
   const stored = (field: (typeof fields)[number]) =>
     field.type === 'reference' ? (pointed(field)?.id ?? '') : record ? textOf(record, field.name) : (field.default ?? shownAtFirst(field))
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((field) => [field.name, stored(field)])))
+  // The same one, named in another language: what nobody touched follows it.
+  if (record && latest && record !== latest && record.version === latest.version) {
+    setRecord(latest)
+    setValues(
+      Object.fromEntries(
+        fields.map((field) => [field.name, field.type !== 'reference' && values[field.name] === stored(field) ? textOf(latest, field.name) : (values[field.name] ?? '')]),
+      ),
+    )
+  }
   const drawn = fields.filter(hasControl)
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<Said>('')
   const [isStale, setIsStale] = useState(false)
   const [saving, setSaving] = useState(false)
   // The reference fields whose values are still on their way: nothing is sent until they arrive or fail.
@@ -205,7 +220,7 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
       setErrors(rejected)
       // Somebody else changed it: nothing is saved nor thrown away until the person decides.
       setIsStale(failure?.code === 'conflict')
-      setProblem(failure?.code === 'conflict' ? '' : t(failure?.code === 'final' ? 'finalState' : rejected.length > 0 ? 'saveRejected' : 'saveFailed'))
+      setProblem(failure?.code === 'conflict' ? '' : failure?.code === 'final' ? 'finalState' : rejected.length > 0 ? 'saveRejected' : notSaved(error))
       sending.current = false
       setSaving(false)
       const first = rejected.find((e) => drawn.some((field) => field.name === e.field))
@@ -233,7 +248,7 @@ function DocumentForm({ document, record, onReload }: DocumentFormProps) {
         )}
         {said && (
           <Notice tone="danger" role="alert" className="form-problem">
-            <p>{said}</p>
+            <p>{t(said)}</p>
             {orphans.map((error) => {
               const field = fields.find((known) => known.name === error.field)
               const reason = describeError(error, field)

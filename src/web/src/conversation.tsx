@@ -3,7 +3,7 @@ import { Download, Paperclip, X } from 'lucide-react'
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from 'react'
 import { api, ApiFailure, type Attachment, type DocumentDescription } from './api'
 import { FieldLabel } from './forms'
-import { describeError, type MessageKey, nameOf, t } from './messages'
+import { type MessageKey, nameOf, type Reason, t, wordsOf } from './messages'
 import { formatDateTime, formatSize } from './records'
 import { Loaded } from './screens'
 import { useLoad } from './useLoad'
@@ -14,32 +14,35 @@ import { useLoad } from './useLoad'
 /** The largest file the server takes (change 0-3-3, decision 3): one over it is not sent to be refused. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 
+/** Says what was done, by its key and the name of the file when it is about one. */
+export type Tell = (said: MessageKey, name?: string) => void
+
 /** Whose files are drawn, and what to do once one of them changed: say it and ask for everything again. */
 export interface FilesOf {
   documentKey: string
   recordId: string
-  onChange: (said: string) => void
+  onChange: Tell
 }
 
 /**
- * Why the server did not take a comment or a file, in words. A record full of files and a comment
+ * Why the server did not take a comment or a file. A record full of files and a comment
  * with too many are refused with the same code: where it happened says which one it was.
  */
-function reasonOf(error: unknown, where: 'record' | 'comment', otherwise: MessageKey): string {
+function reasonOf(error: unknown, where: 'record' | 'comment', otherwise: MessageKey): Reason {
   const failure = error instanceof ApiFailure ? error : null
-  if (failure?.code === 'validation' && failure.fields[0]) return describeError(failure.fields[0])
+  if (failure?.code === 'validation' && failure.fields[0]) return failure.fields[0]
   switch (failure?.code) {
     case 'file_too_large':
     case 'body_too_large':
-      return t('error.file_too_large')
+      return 'error.file_too_large'
     case 'too_many_attachments':
-      return t(`error.too_many_attachments.${where}`)
+      return `error.too_many_attachments.${where}`
     case 'final':
-      return t('finalState')
+      return 'finalState'
     case 'forbidden':
-      return t('forbidden')
+      return 'forbidden'
     default:
-      return t(otherwise)
+      return otherwise
   }
 }
 
@@ -54,7 +57,7 @@ function orGone(error: unknown) {
  * was, who did it and when.
  */
 export function Files({ files, documentKey, recordId, onChange }: FilesOf & { files: Attachment[] }) {
-  const [failed, setFailed] = useState<{ id: string; reason: string }>()
+  const [failed, setFailed] = useState<{ id: string; reason: Reason }>()
   const [removing, setRemoving] = useState(false)
   // The button that had the cursor goes away with the file: the cursor is left on the line that takes its place.
   const removed = useRef<string>(undefined)
@@ -74,7 +77,7 @@ export function Files({ files, documentKey, recordId, onChange }: FilesOf & { fi
       // Already gone for the server (asked twice while the list travelled): that is what was asked for.
       await api.detach(documentKey, recordId, file.id).catch(orGone)
       removed.current = file.id
-      onChange(t('attachmentRemovedSaid'))
+      onChange('attachmentRemovedSaid')
     } catch (error) {
       setFailed({ id: file.id, reason: reasonOf(error, 'record', 'removeFailed') })
     } finally {
@@ -120,7 +123,7 @@ export function Files({ files, documentKey, recordId, onChange }: FilesOf & { fi
             )}
             {failed?.id === file.id && (
               <p role="alert" className="field-error">
-                {failed.reason}
+                {wordsOf(failed.reason)}
               </p>
             )}
           </li>
@@ -146,7 +149,7 @@ interface PickerProps {
 interface Upload {
   key: number
   name: string
-  reason?: string
+  reason?: Reason
 }
 
 /**
@@ -161,7 +164,7 @@ function Picker({ documentKey, recordId, waiting, onAttached, onTravel, control 
     const key = next.current++
     // The server would refuse it after receiving it all, and a browser may not get to read why.
     if (file.size > MAX_FILE_BYTES) {
-      setUploads((current) => [...current, { key, name: file.name, reason: t('error.file_too_large') }])
+      setUploads((current) => [...current, { key, name: file.name, reason: 'error.file_too_large' }])
       return
     }
     setUploads((current) => [...current, { key, name: file.name }])
@@ -188,7 +191,7 @@ function Picker({ documentKey, recordId, waiting, onAttached, onTravel, control 
               <li key={upload.key} className="refused">
                 <span role="alert">
                   <span>{upload.name}</span>
-                  <span className="field-error">{upload.reason}</span>
+                  <span className="field-error">{wordsOf(upload.reason)}</span>
                 </span>
               </li>
             ) : (
@@ -252,7 +255,7 @@ export function Attachments({ documentKey, recordId, canAdd, moves, onChange }: 
             documentKey={documentKey}
             recordId={recordId}
             waiting={false}
-            onAttached={(file) => onChange(t('attached', { name: file.name ?? '' }))}
+            onAttached={(file) => onChange('attached', file.name ?? '')}
           />
         )}
       </div>
@@ -263,7 +266,7 @@ export function Attachments({ documentKey, recordId, canAdd, moves, onChange }: 
 interface CommentBoxProps {
   document: DocumentDescription
   recordId: string
-  onChange: (said: string) => void
+  onChange: Tell
   /** Whoever sees every record of the document may leave a note the rest never see. */
   seesAll: boolean
 }
@@ -273,7 +276,7 @@ export function CommentBox({ document, recordId, seesAll, onChange }: CommentBox
   const [text, setText] = useState('')
   const [isInternal, setIsInternal] = useState(false)
   const [files, setFiles] = useState<Attachment[]>([])
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<Reason>()
   const [sending, setSending] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   // Said apart from what is wrong with the text: nothing is, the files are just not all here yet.
@@ -281,7 +284,7 @@ export function CommentBox({ document, recordId, seesAll, onChange }: CommentBox
   // What already travelled with a comment or was discarded: the list of what waits may arrive late and bring it back.
   const published = useRef(new Set<string>())
   // Said apart too: a file that could not be discarded says nothing of the text.
-  const [discardFailed, setDiscardFailed] = useState('')
+  const [discardFailed, setDiscardFailed] = useState<Reason>()
   // State updates wait for a render; the ref closes the door within the same tick.
   const busy = useRef(false)
   const area = useRef<HTMLTextAreaElement>(null)
@@ -318,14 +321,14 @@ export function CommentBox({ document, recordId, seesAll, onChange }: CommentBox
       return
     }
     if (text.trim() === '' && files.length === 0) {
-      setProblem(t('error.empty_comment'))
+      setProblem('error.empty_comment')
       area.current?.focus()
       return
     }
     busy.current = true
     setSending(true)
-    setProblem('')
-    setDiscardFailed('')
+    setProblem(undefined)
+    setDiscardFailed(undefined)
     const sent = files.map((file) => file.id)
     try {
       await api.comment(document.key, recordId, { body: text, internal: isInternal, attachments: sent })
@@ -334,7 +337,7 @@ export function CommentBox({ document, recordId, seesAll, onChange }: CommentBox
       setIsInternal(false)
       // Only what travelled with it: a file that arrived meanwhile stays for the next comment.
       setFiles((current) => current.filter((file) => !sent.includes(file.id)))
-      onChange(t('commentPublished'))
+      onChange('commentPublished')
     } catch (error) {
       setProblem(reasonOf(error, 'comment', 'commentFailed'))
     } finally {
@@ -348,7 +351,7 @@ export function CommentBox({ document, recordId, seesAll, onChange }: CommentBox
     if (busy.current) return
     busy.current = true
     setDiscarding(true)
-    setDiscardFailed('')
+    setDiscardFailed(undefined)
     try {
       // Already gone, expired or discarded before: that is what was asked for.
       await api.detach(document.key, recordId, file.id).catch(orGone)
@@ -377,12 +380,12 @@ export function CommentBox({ document, recordId, seesAll, onChange }: CommentBox
           aria-describedby={problem ? `${id}-error` : undefined}
           onChange={(event) => {
             setText(event.target.value)
-            setProblem('')
+            setProblem(undefined)
           }}
         />
         {problem && (
           <p className="field-error" id={`${id}-error`} role="alert">
-            {problem}
+            {wordsOf(problem)}
           </p>
         )}
       </div>
@@ -410,7 +413,7 @@ export function CommentBox({ document, recordId, seesAll, onChange }: CommentBox
       )}
       {(mustWait || discardFailed) && (
         <p className="field-error" role="alert">
-          {mustWait ? t('error.uploads_running') : discardFailed}
+          {wordsOf(mustWait ? 'error.uploads_running' : discardFailed!)}
         </p>
       )}
       <div className="comment-actions">

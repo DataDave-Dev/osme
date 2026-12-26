@@ -3,6 +3,8 @@
   "plugins": ["react", "typescript", "oxc"],
   "rules": {
     "react/rules-of-hooks": "error",
+    "react/jsx-no-literals": ["error", { "noStrings": true, "ignoreProps": true, "allowedStrings": [" ", "*", "›", ":", "(", ")"] }],
     "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+  },
+  "overrides": [{ "files": ["**/*.test.tsx"], "rules": { "react/jsx-no-literals": "off" } }]
 }

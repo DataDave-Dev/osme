@@ -70,6 +70,7 @@ test('nobody signed in shows the sign-in screen and nothing else', async () => {
   expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument()
   expect(screen.getByLabelText('Usuario')).toBeInTheDocument()
   expect(screen.getByLabelText('Contraseña')).toHaveAttribute('type', 'password')
+  expect(screen.getByLabelText('Usuario').closest('.panel')).toContainElement(screen.getByRole('button', { name: 'Entrar' }))
   expect(screen.getByText(/Pide una temporal/)).toBeInTheDocument()
   expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
 })
@@ -474,6 +475,7 @@ test('going back keeps what was typed in every step', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
   expect(screen.getByLabelText('Nombre')).toHaveValue('Ana')
+  expect(screen.getByLabelText('Apellido paterno')).toHaveValue('Admin')
 
   await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
   expect(screen.getByLabelText('Nombre de la empresa')).toHaveValue('Acme')
@@ -966,37 +968,72 @@ test('a signed-in account changes its own password from inside the application a
   expect(bodyOf(fetchMock, 'POST', '/api/session/password')).toEqual({ current_password: 'Abcdef1!', password: 'Ghijkl2?' })
 })
 
-test('sign-in screen switches language without losing typed username', async () => {
-  serve({ 'GET /api/session': ok({ state: 'signed_out', company: 'Acme' }) })
+// ---- The language, before being inside ----
+
+const languages = () =>
+  within(screen.getByRole('group', { name: /^(Idioma|Language)$/ })).getAllByRole('button').map((one) => [one.textContent, one.getAttribute('aria-pressed')])
+const inEnglish = () => userEvent.click(screen.getByRole('button', { name: 'English' }))
+
+test('the sign-in screen goes to English whole, with the company as it was named and what was typed', async () => {
+  serve({ [SESSION]: ok(signedOut) })
   render(<App />)
-  await screen.findByRole('heading', { name: 'Entrar' })
+  await userEvent.type(await screen.findByLabelText('Usuario'), 'ana')
+  expect(languages()).toEqual([['Español', 'true'], ['English', 'false']])
 
-  await userEvent.type(screen.getByLabelText('Usuario'), 'ana')
-  await userEvent.click(screen.getByRole('button', { name: 'English' }))
+  await inEnglish()
 
-  expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  expect(languages()).toEqual([['Español', 'false'], ['English', 'true']])
   expect(screen.getByLabelText('Username')).toHaveValue('ana')
+  expect(screen.getByLabelText('Password')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+  expect(within(screen.getByRole('main')).getByText('IT Desk')).toBeInTheDocument()
+  const brand = screen.getByRole('banner')
+  expect(within(brand).getByText('Internal IT help desk. Sign in with your username to view and file tickets.')).toBeInTheDocument()
+  expect(within(brand).getByText('Acme')).toBeInTheDocument()
+
   await userEvent.click(screen.getByRole('button', { name: 'Español' }))
-  expect(await screen.findByRole('heading', { name: 'Entrar' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Entrar' })).toBeInTheDocument()
 })
 
-test('initial setup exposes completed steps and current step to screen readers', async () => {
-  serve({
-    'GET /api/session': ok({
-      state: 'signed_in',
-      setupRequired: true,
-      account: { id: 'sys', username: 'system', name: null, mustChangePassword: false, isSystem: true },
-      isAdministrator: true,
-      roles: [],
-      permissions: [],
-    }),
-  })
+test('the initial setup offers the language and names no company; changing it in a step keeps what was typed', async () => {
+  serve(SETUP())
+  render(<App />)
+  await userEvent.type(await screen.findByLabelText('Nombre de la empresa'), 'Café Ñandú')
+  expect(languages()).toEqual([['Español', 'true'], ['English', 'false']])
+  // The step of the list is called the same as the title over the name of a company, which is not there.
+  expect(document.querySelector('.door-company')).not.toBeInTheDocument()
+
+  await inEnglish()
+
+  expect(screen.getByRole('heading', { name: 'What is your company called?' })).toBeInTheDocument()
+  expect(screen.getByRole('textbox')).toHaveValue('Café Ñandú')
+  await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+  await userEvent.type(screen.getByLabelText('First name'), 'Ana')
+  await userEvent.click(screen.getByRole('button', { name: 'Español' }))
+  expect(screen.getByRole('heading', { name: '¿Quién administra?' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Nombre')).toHaveValue('Ana')
+})
+
+test('whoever must change the password is offered the language, and changing it keeps what was typed', async () => {
+  serve({ [SESSION]: ok(temporary) })
+  render(<App />)
+  await userEvent.type(await screen.findByLabelText('Contraseña nueva'), 'Ghijkl2?')
+  expect(languages()).toEqual([['Español', 'true'], ['English', 'false']])
+
+  await inEnglish()
+
+  expect(screen.getByRole('heading', { name: 'Change password' })).toBeInTheDocument()
+  expect(screen.getByLabelText('New password')).toHaveValue('Ghijkl2?')
+})
+
+test('the initial setup says the step in sight and those already done, for whoever does not see the list', async () => {
+  serve(SETUP())
   render(<App />)
   await screen.findByRole('heading', { name: '¿Cómo se llama tu empresa?' })
-  expect(screen.getByText(/Paso actual: Empresa\. Ningún paso completado\./)).toBeInTheDocument()
+  expect(screen.getByText('Paso actual: Empresa. Ningún paso completado.')).toBeInTheDocument()
 
-  await userEvent.type(screen.getByLabelText('Nombre de la empresa'), 'Acme')
-  await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
-  await screen.findByRole('heading', { name: '¿Quién administra?' })
-  expect(screen.getByText(/Paso actual: Tu cuenta\. Pasos completados: Empresa\./)).toBeInTheDocument()
+  await toAccessStep()
+
+  expect(screen.getByText('Paso actual: Acceso. Pasos completados: Empresa, Tu cuenta.')).toBeInTheDocument()
 })

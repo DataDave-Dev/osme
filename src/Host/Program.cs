@@ -59,6 +59,8 @@ var packages = PackageLoader.Load(packagesPath, app.Logger, declared =>
         ? $"'{first.Name}' already has records and cannot be made a catalog"
         : null);
 var documents = packages.SelectMany(p => p.Documents).ToDictionary(d => d.Key);
+// Before its values are created: their names are compared in every language.
+store.SetTranslations(packages);
 // All of it in one go: the catalogs first, with their factory values, then what points at them.
 await store.EnsureStructureAsync([.. documents.Values], app.Logger);
 
@@ -82,7 +84,6 @@ var accounts = new Accounts(dataSource, sessions, catalog, clock, accessLog);
 var access = new AccessApi(setup, sessions, new SignIn(dataSource, sessions, clock, accessLog), accounts, accessLog, roles);
 
 var translations = new Translations(packages);
-store.SetTranslations(packages);
 
 // First of all: the headers also go on what the handler below answers after a failure.
 SecurityHeaders.Use(app);

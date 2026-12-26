@@ -306,10 +306,7 @@ public sealed class AccessApi(
         var company = await CompanyAsync(cancel);
         var accountRoles = account.Roles;
         if (roles is not null && accountRoles.Count > 0)
-        {
-            var translated = (await roles.ListAsync(cancel, lang)).ToDictionary(r => r.Id, r => r.Name);
-            accountRoles = [.. accountRoles.Select(r => translated.TryGetValue(r.Id, out var name) ? r with { Name = name } : r)];
-        }
+            accountRoles = (await roles.NamedInAsync(lang, cancel))(accountRoles);
         return new
         {
             State = "signed_in",

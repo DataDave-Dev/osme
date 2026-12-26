@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { ApiFailure, type DocumentDescription, type DocumentRecord, type HistoryEntry, type ShownChange } from './api'
+import { ApiFailure, type DocumentDescription, type DocumentRecord, type HistoryEntry, notSaved, type ShownChange } from './api'
 import { formatDateTime as formatDateTimeFor, formatNumber } from './format'
-import { getLanguage, t } from './messages'
+import { getLanguage, type MessageKey, t } from './messages'
 
 // What the screens of a record share about it: its state, its text and its changes in words.
 
@@ -39,11 +39,11 @@ export function formatSize(bytes: number): string {
 }
 
 /** Why an action on a value did not go through, as the screen says it. */
-export type CatalogProblem = { kind: 'conflict' } | { kind: 'failed'; reason: string }
+export type CatalogProblem = { kind: 'conflict' } | { kind: 'failed'; reason: MessageKey }
 
 export function catalogProblemOf(error: unknown): CatalogProblem {
   const code = error instanceof ApiFailure ? error.code : ''
   if (code === 'conflict') return { kind: 'conflict' }
   const refusal = `refusal.${code}`
-  return { kind: 'failed', reason: t(refusal === 'refusal.is_default' || refusal === 'refusal.inactive' ? refusal : 'saveFailed') }
+  return { kind: 'failed', reason: refusal === 'refusal.is_default' || refusal === 'refusal.inactive' ? refusal : notSaved(error) }
 }

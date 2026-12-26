@@ -66,8 +66,8 @@ public static class PackageLoader
     /// <summary>
     /// Loads the core and every package found in <paramref name="packagesPath"/> (one folder per
     /// package, holding an assembly with the folder's name), in dependency order.
-    /// A package whose dependencies are not all present, or whose documents or factory roles are
-    /// badly declared, is skipped and logged.
+    /// A package whose dependencies are not all present, whose documents or factory roles are
+    /// badly declared, or whose translations cannot be read, is skipped and logged.
     /// </summary>
     /// <param name="refusal">
     /// What the installation has against the documents of a package, or null. A package it refuses is
@@ -89,6 +89,7 @@ public static class PackageLoader
             pending.Remove(ready);
             if (!TryReadDocuments(ready, out var documents, out var problem)
                 || !TryReadFactoryRoles(ready, documents, out var factoryRoles, out problem)
+                || !TryReadTranslations(ready, out var translations, out problem)
                 || (problem = refusal?.Invoke(documents) ?? "").Length > 0)
             {
                 logger.LogWarning("Skipped package {Package}: {Problem}", ready.Manifest.Name, problem);
@@ -96,7 +97,7 @@ public static class PackageLoader
                 continue;
             }
 
-            loaded.Add(new LoadedPackage(ready.Manifest, documents, factoryRoles, ready.Folder, PackageTranslations.Load(ready.Assembly)));
+            loaded.Add(new LoadedPackage(ready.Manifest, documents, factoryRoles, ready.Folder, translations));
             logger.LogInformation("Loaded package {Package} {Version}", ready.Manifest.Name, ready.Manifest.Version);
         }
 
@@ -145,6 +146,22 @@ public static class PackageLoader
             candidates.Add(new Candidate(manifest!, assembly, context, Path.GetFullPath(folder)));
         }
         return candidates;
+    }
+
+    private static bool TryReadTranslations(Candidate package, out PackageTranslations translations, out string problem)
+    {
+        translations = PackageTranslations.Empty;
+        problem = "";
+        try
+        {
+            translations = PackageTranslations.Load(package.Assembly);
+            return true;
+        }
+        catch (InvalidDataException unreadable)
+        {
+            problem = unreadable.Message;
+            return false;
+        }
     }
 
     /// <summary>

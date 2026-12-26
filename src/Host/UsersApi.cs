@@ -8,7 +8,7 @@ namespace Osme.Host;
 /// Accounts, for whoever has the Users view, and the access settings of the installation, for
 /// whoever has the Access settings view (change 0-2-1, decisions 3, 10 and 15).
 /// </summary>
-public sealed class UsersApi(AccountAdministration accounts, CoreSettings settings, AccessLog log, Roles? roles = null)
+public sealed class UsersApi(AccountAdministration accounts, CoreSettings settings, AccessLog log, Roles roles)
 {
     public void MapRoutes(WebApplication app)
     {
@@ -16,12 +16,8 @@ public sealed class UsersApi(AccountAdministration accounts, CoreSettings settin
         {
             if (RefuseUsers(context) is { } refusal) return refusal;
             var users = await accounts.ListAsync(cancel);
-            if (roles is null) return Api.Ok(users);
-            var translated = (await roles.ListAsync(cancel, RequestLanguage.Resolve(context.Request))).ToDictionary(r => r.Id, r => r.Name);
-            return Api.Ok(users.Select(u => u with
-            {
-                Roles = [.. u.Roles.Select(r => translated.TryGetValue(r.Id, out var name) ? r with { Name = name } : r)],
-            }));
+            var named = await NamedForAsync(context, cancel);
+            return Api.Ok(users.Select(u => u with { Roles = named(u.Roles) }));
         });
 
         // What the users screen offers to assign. Whoever has the Users view may not have the Roles one.
@@ -29,9 +25,7 @@ public sealed class UsersApi(AccountAdministration accounts, CoreSettings settin
         {
             if (RefuseUsers(context) is { } refusal) return refusal;
             var assignable = await accounts.AssignableRolesAsync(cancel);
-            if (roles is null) return Api.Ok(assignable);
-            var translated = (await roles.ListAsync(cancel, RequestLanguage.Resolve(context.Request))).ToDictionary(r => r.Id, r => r.Name);
-            return Api.Ok(assignable.Select(r => translated.TryGetValue(r.Id, out var name) ? r with { Name = name } : r));
+            return Api.Ok((await NamedForAsync(context, cancel))(assignable));
         });
 
         app.MapPost("/api/users", async (HttpContext context, CancellationToken cancel) =>
@@ -47,9 +41,9 @@ public sealed class UsersApi(AccountAdministration accounts, CoreSettings settin
                     || !AccessApi.TryText(body, PersonName.SecondSurnameField, out var secondSurname)
                     || !AccessApi.TryText(body, "password", out var password) || !TryRoles(body, out var roles))
                     return AccessApi.InvalidBody();
-                return Answer(
+                return await AnswerAsync(context,
                     await accounts.CreateAsync(username ?? "", new PersonName(givenName ?? "", firstSurname ?? "", secondSurname), password ?? "", roles ?? [], AccessApi.ActorOf(context), cancel),
-                    StatusCodes.Status201Created);
+                    StatusCodes.Status201Created, cancel);
             }
         });
 
@@ -64,9 +58,9 @@ public sealed class UsersApi(AccountAdministration accounts, CoreSettings settin
                 if (!TryRoles(body, out var roles) || !AccessApi.TryFlag(body, "is_active", out var isActive)
                     || !AccessApi.TryFlag(body, "unlock", out var unlock) || !AccessApi.TryText(body, "password", out var password))
                     return AccessApi.InvalidBody();
-                return Answer(
+                return await AnswerAsync(context,
                     await accounts.UpdateAsync(accountId, roles, isActive, unlock == true, password, AccessApi.ActorOf(context), cancel),
-                    StatusCodes.Status200OK);
+                    StatusCodes.Status200OK, cancel);
             }
         });
 
@@ -99,9 +93,12 @@ public sealed class UsersApi(AccountAdministration accounts, CoreSettings settin
         AllowMultipleSessions = await settings.GetAsync(CoreSettings.AllowMultipleSessions, fallback: true, cancel),
     };
 
-    private static IResult Answer(AccountChange change, int done) => change.Status switch
+    private Task<Func<IEnumerable<AccountRole>, IReadOnlyList<AccountRole>>> NamedForAsync(HttpContext context, CancellationToken cancel) =>
+        roles.NamedInAsync(RequestLanguage.Resolve(context.Request), cancel);
+
+    private async Task<IResult> AnswerAsync(HttpContext context, AccountChange change, int done, CancellationToken cancel) => change.Status switch
     {
-        AccountChangeStatus.Done => Api.Ok(change.Account!, done),
+        AccountChangeStatus.Done => Api.Ok(change.Account! with { Roles = (await NamedForAsync(context, cancel))(change.Account.Roles) }, done),
         AccountChangeStatus.Invalid => Api.Fail(StatusCodes.Status422UnprocessableEntity, "validation", change.Errors),
         AccountChangeStatus.OwnAccount => Api.Fail(StatusCodes.Status409Conflict, "own_account"),
         AccountChangeStatus.SystemAccount => Api.Fail(StatusCodes.Status409Conflict, "system_account"),

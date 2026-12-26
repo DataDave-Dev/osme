@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { ArrowLeft, CircleCheck, CircleOff, Ellipsis, KeyRound, Lock, Pencil, UserPlus, Users } from 'lucide-react'
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
-import { api, ApiFailure, type FieldError, type NamedRole, type UserAccount, type UserChange } from './api'
+import { api, ApiFailure, type FieldError, type NamedRole, notSaved, type UserAccount, type UserChange } from './api'
 import { FormProblem, PasswordField, TextField } from './forms'
-import { describeError, type MessageKey, named, nameOf, t } from './messages'
+import { describeError, type MessageKey, named, nameOf, type Said, t } from './messages'
 import { NEW_USER_PATH, userPasswordPath, userPath, USERS_PATH } from './paths'
 import { holdBack, onlyMissing, standingProblem } from './required'
 import { Loaded } from './screens'
 import { useAccount } from './session'
 import { ScreenHeader } from './shell'
 import { Notice, ScreenMessage, Tag } from './ui'
-import { useLoad } from './useLoad'
+import { rebased, useLoad, useLoaded } from './useLoad'
 import { useReviewGuard } from './useReviewGuard'
 
 type AccountState = 'inactive' | 'locked' | 'temporary' | 'active'
@@ -41,12 +41,15 @@ const roleNames = (roles: NamedRole[]) => roles.map((role) => named('role', role
 const REFUSALS: Partial<Record<string, MessageKey>> = { own_account: 'ownAccount' }
 
 /** What to say of a change the server did not make. */
-function refusalOf(error: unknown): { problem: string; fields: FieldError[] } {
+function refusalOf(error: unknown): { problem: Said; fields: FieldError[] } {
   const failure = error instanceof ApiFailure ? error : null
   const fields = failure?.code === 'validation' ? failure.fields : []
   const sentence = failure && REFUSALS[failure.code]
-  return { problem: t(sentence ?? (fields.length > 0 ? 'saveRejected' : 'saveFailed')), fields }
+  return { problem: sentence ?? (fields.length > 0 ? 'saveRejected' : notSaved(error)), fields }
 }
+
+/** What `.menu` measures in styles.css: its place is worked out before it is drawn. */
+const MENU_WIDTH = 220
 
 /**
  * A button that opens a short list of actions. The list is placed against the window, not the
@@ -83,7 +86,8 @@ function MoreMenu({ label, children }: { label: string; children: (close: () => 
   function toggle() {
     if (place) return close()
     const rect = button.current!.getBoundingClientRect()
-    const right = Math.max(8, window.innerWidth - rect.right)
+    // Against the button by its right side, and never past either side of the window: on a phone the button is at the left.
+    const right = Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - MENU_WIDTH - 8))
     // Near the bottom of the window the list opens upwards.
     setPlace(window.innerHeight - rect.bottom < 200 ? { right, bottom: window.innerHeight - rect.top + 4 } : { right, top: rect.bottom + 4 })
   }
@@ -122,11 +126,11 @@ export function UsersScreen() {
 
 function UsersTable({ initial }: { initial: UserAccount[] }) {
   const me = useAccount()
-  const [users, setUsers] = useState(initial)
+  const [users, setUsers] = useLoaded(initial)
   /** The account whose deactivation is being confirmed, in its own row. */
   const [confirming, setConfirming] = useState<string | null>(null)
-  const [problem, setProblem] = useState('')
-  const [said, setSaid] = useState('')
+  const [problem, setProblem] = useState<Said>('')
+  const [said, setSaid] = useState<Said>('')
   const [sending, setSending] = useState(false)
 
   async function change(user: UserAccount, what: UserChange) {
@@ -137,7 +141,7 @@ function UsersTable({ initial }: { initial: UserAccount[] }) {
     try {
       const next = await api.updateUser(user.id, what)
       setUsers((current) => current.map((candidate) => (candidate.id === next.id ? next : candidate)))
-      setSaid(t('done'))
+      setSaid('done')
     } catch (error) {
       setProblem(refusalOf(error).problem)
     } finally {
@@ -151,7 +155,7 @@ function UsersTable({ initial }: { initial: UserAccount[] }) {
       <FormProblem problem={problem} />
       {said && (
         <Notice tone="success" role="status">
-          {said}
+          {t(said)}
         </Notice>
       )}
       <div className="panel table-scroll">
@@ -159,7 +163,7 @@ function UsersTable({ initial }: { initial: UserAccount[] }) {
           <thead>
             <tr>
               <th scope="col">{t('username')}</th>
-              <th scope="col">{t('personName')}</th>
+              <th scope="col">{t('fullName')}</th>
               <th scope="col">{t('userRoles')}</th>
               <th scope="col">{t('state')}</th>
               <th scope="col">{t('actions')}</th>
@@ -171,12 +175,12 @@ function UsersTable({ initial }: { initial: UserAccount[] }) {
                 <td>
                   <a href={userPath(user.id)}>{user.username}</a>
                 </td>
-                <td>{nameOf(user)}</td>
-                <td>{user.roles.length > 0 ? roleNames(user.roles) : <span className="muted">{t('withoutRoles')}</span>}</td>
-                <td>
+                <td data-label={t('fullName')}>{nameOf(user)}</td>
+                <td data-label={t('userRoles')}>{user.roles.length > 0 ? roleNames(user.roles) : <span className="muted">{t('withoutRoles')}</span>}</td>
+                <td data-label={t('state')}>
                   <StateTag user={user} />
                 </td>
-                <td className="actions">
+                <td className="actions" data-label={t('actions')}>
                   {user.id === me.account.id ? (
                     <span className="muted">{t('yourAccount')}</span>
                   ) : user.isSystem ? (
@@ -297,7 +301,7 @@ function NewUserSteps({ roles }: { roles: NamedRole[] }) {
   const [values, setValues] = useState({ given_name: '', first_surname: '', second_surname: '', username: '', password: '' })
   const [chosen, setChosen] = useState<string[]>([])
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<Said>('')
   const [sending, setSending] = useState(false)
   const [created, setCreated] = useState<UserAccount>()
   const review = useReviewGuard<HTMLHeadingElement>(step === 4)
@@ -322,7 +326,7 @@ function NewUserSteps({ roles }: { roles: NamedRole[] }) {
     } catch (error) {
       const rejected = error instanceof ApiFailure && error.code === 'validation' ? error.fields : []
       setErrors(rejected)
-      setProblem(t(rejected.length > 0 ? 'saveRejected' : 'saveFailed'))
+      setProblem(rejected.length > 0 ? 'saveRejected' : notSaved(error))
       // Back to the step of the first thing the server pointed at.
       const steps = rejected.filter((e) => Object.hasOwn(STEP_OF, e.field)).map((e) => STEP_OF[e.field]!)
       if (steps.length > 0) setStep(Math.min(...steps))
@@ -460,7 +464,7 @@ function NewUserSteps({ roles }: { roles: NamedRole[] }) {
       {step === 4 && (
         <dl className="record panel">
           <div>
-            <dt>{t('personName')}</dt>
+            <dt>{t('fullName')}</dt>
             <dd>{[values.given_name, values.first_surname, values.second_surname].map((part) => part.trim()).filter(Boolean).join(' ')}</dd>
           </div>
           <div>
@@ -510,15 +514,18 @@ export function UserScreen({ id, action }: { id: string; action?: string }) {
   )
 }
 
+const idsOf = (roles: NamedRole[]) => roles.map((role) => role.id)
+
 function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: NamedRole[]; action?: string }) {
   const me = useAccount()
-  const [user, setUser] = useState(initial)
-  const [chosen, setChosen] = useState(() => initial.roles.map((role) => role.id))
+  const [chosen, setChosen] = useState(() => idsOf(initial.roles))
+  // A role somebody else took away meanwhile is not left marked, to be given back; what the person marked stays.
+  const [user, setUser] = useLoaded(initial, (next, before) => setChosen(rebased(chosen, idsOf(before.roles), idsOf(next.roles), (id) => id)))
   const [asking, setAsking] = useState<'deactivate' | 'password' | null>(action === 'password' ? 'password' : null)
   const [temporary, setTemporary] = useState('')
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [problem, setProblem] = useState('')
-  const [said, setSaid] = useState('')
+  const [problem, setProblem] = useState<Said>('')
+  const [said, setSaid] = useState<Said>('')
   const [sending, setSending] = useState(false)
 
   const isOwn = user.id === me.account.id
@@ -541,10 +548,10 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
     try {
       const next = await api.updateUser(user.id, what)
       setUser(next)
-      setChosen(next.roles.map((role) => role.id))
+      setChosen(idsOf(next.roles))
       setAsking(null)
       setTemporary('')
-      setSaid(t('done'))
+      setSaid('done')
     } catch (error) {
       const refusal = refusalOf(error)
       setErrors(refusal.fields)
@@ -569,7 +576,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
           <dd>{user.username}</dd>
         </div>
         <div>
-          <dt>{t('personName')}</dt>
+          <dt>{t('fullName')}</dt>
           <dd>{nameOf(user)}</dd>
         </div>
         <div>
@@ -589,7 +596,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
       </FormProblem>
       {said && (
         <Notice tone="success" role="status">
-          {said}
+          {t(said)}
         </Notice>
       )}
 

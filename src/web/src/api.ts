@@ -311,11 +311,20 @@ export class ApiFailure extends Error {
   }
 }
 
+/** What to say of a save that did not happen and points at no field: a permission that is not there, or that it failed. */
+export const notSaved = (error: unknown): 'forbidden' | 'saveFailed' =>
+  error instanceof ApiFailure && error.code === 'forbidden' ? 'forbidden' : 'saveFailed'
+
 export const UNREACHABLE = 'unreachable'
 
 /** Fired when the server says the session is gone, or that something else must happen before anything. */
 export const SESSION_LOST = 'osme:session-lost'
 const sessionCodes = ['unauthenticated', 'setup_required', 'setup_done', 'password_change_required']
+
+let answeredChanges = 0
+
+/** How many requests that may change something were answered, or lost: what was asked for before the last one may tell of before it. */
+export const changesSoFar = () => answeredChanges
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   let body: { ok?: unknown; data?: unknown; error?: { code?: unknown; fields?: unknown } | null } | null
@@ -326,6 +335,8 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
     body = await response.json()
   } catch {
     throw new ApiFailure(UNREACHABLE)
+  } finally {
+    if (init?.method) answeredChanges += 1
   }
   if (typeof body?.ok !== 'boolean') throw new ApiFailure(UNREACHABLE)
   if (!body.ok) {

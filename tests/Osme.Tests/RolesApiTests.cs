@@ -89,8 +89,8 @@ public class RolesApiTests
 
         var roles = (await ApiTests.Send(administrator, HttpMethod.Get, Roles)).Body.GetProperty("data");
 
-        Assert.Equal(["Auditor", "Administrador", "Solicitante", "Técnico de sistemas", "Worker"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
-        var system = roles[1];
+        Assert.Equal(["Administrador", "Auditor", "Solicitante", "Técnico de sistemas", "Worker"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
+        var system = roles[0];
         var worker = roles[4];
         Assert.Equal((true, true, "core.administrator"), (
             system.GetProperty("isSystem").GetBoolean(), system.GetProperty("isActive").GetBoolean(), system.GetProperty("origin").GetString()));
@@ -113,7 +113,7 @@ public class RolesApiTests
         AssertForbidden(await ApiTests.Send(outsider, Patch, $"{Roles}/{worker}", new { name = "Renamed", permissions = new[] { Grant("core.roles") } }));
 
         var roles = (await ApiTests.Send(administrator, HttpMethod.Get, Roles)).Body.GetProperty("data");
-        Assert.Equal(["Auditor", "Administrador", "Solicitante", "Técnico de sistemas", "Worker"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
+        Assert.Equal(["Administrador", "Auditor", "Solicitante", "Técnico de sistemas", "Worker"], roles.EnumerateArray().Select(r => r.GetProperty("name").GetString()));
         Assert.Equal(["gamma.job.create:all", "gamma.job.read:own"], PermissionsOf(roles[4]));
     }
 

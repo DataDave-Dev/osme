@@ -7,19 +7,20 @@ namespace Osme.Tests;
 
 public sealed partial class TranslationTests
 {
-    private static string PackagesPath => Path.GetFullPath(
-        Path.Combine(AppContext.BaseDirectory, "../../../../../artifacts/packages"));
-
     [GeneratedRegex(@"\{[^{}]+\}")]
     private static partial Regex PlaceholderRegex();
 
     [Fact]
     public void Core_and_official_modules_have_complete_parity_and_declared_coverage_in_es_and_en()
     {
-        var loaded = PackageLoader.Load(PackagesPath, NullLogger.Instance);
-        var problems = new List<string>();
+        Assert.Empty(ProblemsOf(PackageLoader.Load(Repo.Packages, NullLogger.Instance)));
+    }
 
-        foreach (var package in loaded)
+    /// <summary>What is left untranslated in these packages, each with its key.</summary>
+    private static List<string> ProblemsOf(IEnumerable<LoadedPackage> packages)
+    {
+        var problems = new List<string>();
+        foreach (var package in packages)
         {
             var es = package.EffectiveTranslations.ForLanguage(PackageTranslations.Spanish);
             var en = package.EffectiveTranslations.ForLanguage(PackageTranslations.English);
@@ -83,19 +84,41 @@ public sealed partial class TranslationTests
             }
         }
 
-        Assert.Empty(problems);
+        return problems;
     }
 
     [Fact]
-    public void Incomplete_translations_are_detected()
+    public void What_is_missing_in_a_language_is_named()
     {
-        var incomplete = new PackageTranslations(new Dictionary<string, IReadOnlyDictionary<string, string>>
+        // Its notes have gaps on purpose; its notices are whole.
+        var polyglot = PackageLoader.Load(Repo.PolyglotPackages, NullLogger.Instance).Single(p => p.Manifest.Name == "polyglot");
+
+        var problems = ProblemsOf([polyglot]);
+
+        Assert.Contains("polyglot: key 'docs.note.plural' is in es.json but missing in en.json", problems);
+        Assert.Contains("polyglot: missing en.json['docs.note.states.draft']", problems);
+        Assert.Contains("polyglot: missing es.json['docs.note.fields.kind.options.a']", problems);
+        Assert.Contains("polyglot: missing es.json['docs.note.transitions.draft.done']", problems);
+        Assert.DoesNotContain(problems, problem => problem.Contains("notice"));
+    }
+
+    [Fact]
+    public void A_blank_text_and_a_lost_placeholder_are_named()
+    {
+        var polyglot = PackageLoader.Load(Repo.PolyglotPackages, NullLogger.Instance).Single(p => p.Manifest.Name == "polyglot");
+        var altered = polyglot with
         {
-            ["es"] = new Dictionary<string, string> { ["package.label"] = "Prueba", ["extra"] = "Solo ES" },
-            ["en"] = new Dictionary<string, string> { ["package.label"] = "Test" },
-        });
-        var es = incomplete.ForLanguage("es")!;
-        var en = incomplete.ForLanguage("en")!;
-        Assert.Contains("extra", es.Keys.Except(en.Keys));
+            Translations = new PackageTranslations(new Dictionary<string, IReadOnlyDictionary<string, string>>
+            {
+                ["es"] = new Dictionary<string, string> { ["package.label"] = "Prueba", ["count"] = "Van {n}", ["extra"] = "Solo en español" },
+                ["en"] = new Dictionary<string, string> { ["package.label"] = " ", ["count"] = "Several" },
+            }),
+        };
+
+        var problems = ProblemsOf([altered]);
+
+        Assert.Contains("polyglot: en.json['package.label'] is blank", problems);
+        Assert.Contains("polyglot: placeholder mismatch on 'count'", problems);
+        Assert.Contains("polyglot: key 'extra' is in es.json but missing in en.json", problems);
     }
 }

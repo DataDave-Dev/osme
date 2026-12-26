@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { SlidersHorizontal } from 'lucide-react'
 import { useState } from 'react'
-import { api, type AccessSettings } from './api'
+import { api, type AccessSettings, notSaved } from './api'
 import { FormProblem } from './forms'
-import { t } from './messages'
+import { type Said, t } from './messages'
 import { Loaded } from './screens'
 import { ScreenHeader } from './shell'
 import { Notice } from './ui'
@@ -22,8 +22,8 @@ export function SettingsScreen() {
 
 function SettingsForm({ initial }: { initial: AccessSettings }) {
   const [allow, setAllow] = useState(initial.allowMultipleSessions)
-  const [problem, setProblem] = useState('')
-  const [said, setSaid] = useState('')
+  const [problem, setProblem] = useState<Said>('')
+  const [said, setSaid] = useState<Said>('')
   const [sending, setSending] = useState(false)
 
   async function save() {
@@ -33,9 +33,9 @@ function SettingsForm({ initial }: { initial: AccessSettings }) {
     setSaid('')
     try {
       setAllow((await api.setAccessSettings(allow)).allowMultipleSessions)
-      setSaid(t('settingsSaved'))
-    } catch {
-      setProblem(t('saveFailed'))
+      setSaid('settingsSaved')
+    } catch (error) {
+      setProblem(notSaved(error))
     } finally {
       setSending(false)
     }
@@ -52,7 +52,7 @@ function SettingsForm({ initial }: { initial: AccessSettings }) {
       <FormProblem problem={problem} />
       {said && (
         <Notice tone="success" role="status">
-          {said}
+          {t(said)}
         </Notice>
       )}
       <label className="choice">

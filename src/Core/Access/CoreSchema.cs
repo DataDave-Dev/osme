@@ -104,8 +104,7 @@ public static class CoreSchema
         CREATE INDEX IF NOT EXISTS ix_role__created_by ON core.role (created_by);
         CREATE INDEX IF NOT EXISTS ix_role__updated_by ON core.role (updated_by);
 
-        -- Existing installations gain is_renamed on core.role.
-        ALTER TABLE core.role ADD COLUMN IF NOT EXISTS is_renamed boolean NOT NULL DEFAULT false;
+        -- An installation of before gains is_renamed in Roles.SeedAsync, which knows the names it is told by.
 
         CREATE TABLE IF NOT EXISTS core.role_permission (
             id         uuid        NOT NULL,

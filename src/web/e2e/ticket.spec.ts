@@ -1,22 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { type BrowserContext, expect } from '@playwright/test'
-import { administrator, raiseTicket, REQUIRED, sentToServer, signIn, test } from './support.ts'
+import { expect } from '@playwright/test'
+import { administrator, raiseTicket, REQUIRED, sentToServer, test } from './support.ts'
 
-// The administrator is the one access.spec.ts leaves after the initial setup. It signs in once for
-// the whole file and every test starts from that session: the server lets ten sign-ins a minute
-// through from one address, and these files together are at that.
-let session: Awaited<ReturnType<BrowserContext['storageState']>>
-
-test.beforeAll(async ({ browser }, info) => {
-  const context = await browser.newContext({ baseURL: info.project.use.baseURL, ignoreHTTPSErrors: true })
-  await signIn(await context.newPage(), administrator.username, administrator.password)
-  session = await context.storageState()
-  await context.close()
-})
-
-// Playwright reads what a fixture needs from this first parameter, which must be written as a pattern.
-// oxlint-disable-next-line no-empty-pattern
-test.use({ storageState: async ({}, provide) => provide(session) })
+// Every test starts from the session of the administrator, which signs in once for all the files.
+test.use({ storageState: ({ administratorState }, provide) => provide(administratorState) })
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')

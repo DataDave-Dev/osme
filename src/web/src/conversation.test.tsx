@@ -170,7 +170,7 @@ test('what the server rejects of a comment is said next to the box, and what was
   await userEvent.type(await box(), 'Too much')
   await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
 
-  await waitFor(async () => expect(await box()).toHaveAccessibleDescription('Máximo 10000 caracteres.'))
+  await waitFor(async () => expect(await box()).toHaveAccessibleDescription('Máximo 10.000 caracteres.'))
   expect(await box()).toHaveValue('Too much')
   expect(screen.getByRole('button', { name: 'Comentar' })).not.toHaveAttribute('aria-disabled')
 })
@@ -226,6 +226,22 @@ test('the files of the record go in their section: name, size, who, when and the
   expect(first!.querySelector('time')).toHaveAttribute('datetime', '2026-11-27T16:00:00Z')
   expect(second).toHaveTextContent('64 B')
   expect(second).toHaveTextContent('Cuenta de sistema')
+})
+
+test('the size and the date of a file go to the format of the language, and stay the same instant', async () => {
+  open({ [FILES]: ok([file({ size: 1024 * 1.5 })]) })
+  const section = await screen.findByRole('region', { name: 'Adjuntos' })
+  const row = await within(section).findByRole('listitem')
+  const when = () => row.querySelector('time')!
+  const inSpanish = when().textContent
+  expect(row).toHaveTextContent('1,5 KB')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Ana Admin' }))
+  await userEvent.click(screen.getByRole('button', { name: 'English' }))
+
+  expect(row).toHaveTextContent('1.5 KB')
+  expect(when().textContent).not.toBe(inSpanish)
+  expect(when()).toHaveAttribute('datetime', '2026-11-27T16:00:00Z')
 })
 
 test('a section with no files says so', async () => {

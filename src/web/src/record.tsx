@@ -3,14 +3,14 @@ import { ArrowLeft, Pencil } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
   api, ApiFailure, type AccountReference, type CatalogAction, type DocumentDescription, type DocumentRecord, type FieldDescription,
-  type FieldError, type TransitionDescription,
+  type FieldError, notSaved, type TransitionDescription,
 } from './api'
 import { Activity } from './activity'
 import { CatalogActions, CatalogField, CatalogMarks } from './catalog'
-import { Attachments, CommentBox } from './conversation'
+import { Attachments, CommentBox, type Tell } from './conversation'
 import { FieldInput, FieldValue } from './fields'
 import { FieldLabel } from './forms'
-import { describeError, nameOf, t } from './messages'
+import { describeError, type MessageKey, nameOf, type Said, t } from './messages'
 import { editPath, listPath } from './paths'
 import { focusField, hasControl, holdBack, isBlank, standing, standingProblem } from './required'
 import { catalogProblemOf, isFinal, statusOf, textOf } from './records'
@@ -18,7 +18,7 @@ import { Loaded } from './screens'
 import { useAccount } from './session'
 import { ScreenHeader } from './shell'
 import { DocumentIcon, Notice } from './ui'
-import { useLoad } from './useLoad'
+import { useLoad, useLoaded } from './useLoad'
 
 /**
  * A record in its own screen: its data, its state and what can be done with it. Everything comes
@@ -30,10 +30,28 @@ export function RecordScreen({ documentKey, id }: { documentKey: string; id: str
 }
 
 /** What the detail is asking for before sending: the fields a state requires, or whom to assign to. */
-type Asking = { kind: 'transition'; transition: TransitionDescription; fields: FieldDescription[] } | { kind: 'assign'; field: FieldDescription }
+type Asking = (
+  | { kind: 'transition'; transition: TransitionDescription; fields: FieldDescription[] }
+  | { kind: 'assign'; field: FieldDescription }
+) & {
+  /** The one the person was looking at when they began: the answer goes with it, whatever was loaded since. */
+  version: number
+}
 
-/** Why an action did not go through: somebody else changed the record, it takes no change, or a reason in words. */
-type Problem = { kind: 'conflict' | 'final' } | { kind: 'failed'; reason: string }
+/** What is being asked for as the description at hand says it: another language brings another description. */
+function inWordsOf(document: DocumentDescription, asking: Asking): Asking {
+  const now = (field: FieldDescription) => document.fields.find((known) => known.name === field.name) ?? field
+  if (asking.kind === 'assign') return { ...asking, field: now(asking.field) }
+  const { from, to } = asking.transition
+  const transition = document.transitions?.find((known) => known.from === from && known.to === to) ?? asking.transition
+  return { ...asking, transition, fields: asking.fields.map(now) }
+}
+
+/** Why an action did not go through: somebody else changed the record, it takes no change, or the reasons there were. */
+type Problem = { kind: 'conflict' | 'final' } | { kind: 'failed'; reason: MessageKey } | { kind: 'rejected'; errors: FieldError[] }
+
+/** What went through: the fields that changed, or a sentence, about a file or about the value itself. */
+type Told = { changed: string[] } | { key: MessageKey; name?: string }
 
 /** How many movements the server delivers at most: with that many, there are older ones in the change log. */
 const HISTORY_LIMIT = 200
@@ -44,14 +62,15 @@ const COMMENTS_LIMIT = 200
 function Detail({ document, stored, onReload }: { document: DocumentDescription; stored: DocumentRecord; onReload: () => void }) {
   const account = useAccount()
   const me = account.account.id
-  const [record, setRecord] = useState(stored)
-  const [asking, setAsking] = useState<Asking | null>(null)
+  const [record, setRecord] = useLoaded(stored)
+  const [asked, setAsking] = useState<Asking | null>(null)
+  const asking = asked && inWordsOf(document, asked)
   const [problem, setProblem] = useState<Problem | null>(null)
   const [sending, setSending] = useState(false)
   // Every change accepted is one more movement: the history is asked for again.
   const [moves, setMoves] = useState(0)
   // What a screen reader is told went through: the buttons that did it are no longer there to say so.
-  const [said, setSaid] = useState('')
+  const [said, setSaid] = useState<Told | null>(null)
   // An action that ends, done or cancelled, takes its controls with it: the cursor goes back to the title.
   const title = useRef<HTMLHeadingElement>(null)
   const [ended, setEnded] = useState(0)
@@ -67,30 +86,30 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
   // Internal notes are of whoever sees every record of the document, not only its own.
   const seesAll = account.permissions.some((permission) => permission.key === `${document.key}.read` && permission.scope === 'all')
   /** A comment or a file went through: it is said, and the files and the timeline are asked for again. */
-  const talked = (text: string) => {
-    setSaid(text)
+  const talked: Tell = (key, name) => {
+    setSaid({ key, name })
     setMoves((n) => n + 1)
   }
   const transitions = canAct ? (document.transitions ?? []).filter((transition) => transition.from === status) : []
   const accountFields = canAct ? document.fields.filter((field) => field.type === 'account') : []
 
   /** Sends a change with the version read. What the server rejects of a field comes back; the rest is said on the screen. */
-  async function change(changes: Record<string, string | null>): Promise<FieldError[]> {
+  async function change(changes: Record<string, string | null>, version: number): Promise<FieldError[]> {
     if (sending) return []
     setSending(true)
     setProblem(null)
     try {
-      const saved = await api.update(document.key, record.id, changes, record.version)
+      const saved = await api.update(document.key, record.id, changes, version)
       setRecord(saved)
       setAsking(null)
       setMoves((n) => n + 1)
-      setSaid(Object.keys(changes).map((name) => shownChange(document, saved, name)).join('. '))
+      setSaid({ changed: Object.keys(changes) })
       setEnded((n) => n + 1)
       return []
     } catch (error) {
       const failure = error instanceof ApiFailure ? error : null
       if (failure?.code === 'validation' && failure.fields.length > 0) return failure.fields
-      setProblem(failure?.code === 'conflict' || failure?.code === 'final' ? { kind: failure.code } : { kind: 'failed', reason: t('saveFailed') })
+      setProblem(failure?.code === 'conflict' || failure?.code === 'final' ? { kind: failure.code } : { kind: 'failed', reason: notSaved(error) })
       return []
     } finally {
       setSending(false)
@@ -98,14 +117,14 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
   }
 
   /** Turns a value of a catalog off or on, or makes it the default, with the version read. */
-  async function act(action: CatalogAction, done: string) {
+  async function act(action: CatalogAction, done: MessageKey) {
     if (sending) return
     setSending(true)
     setProblem(null)
     try {
       setRecord(await api.catalogAct(document.key, record.id, action, record.version))
       setMoves((n) => n + 1)
-      setSaid(done)
+      setSaid({ key: done })
       // The button that did it is gone: the cursor goes back to the title.
       setEnded((n) => n + 1)
     } catch (error) {
@@ -120,20 +139,14 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
     const missing = document.fields.filter(
       (field) => field.requiredIn?.includes(transition.to) && isBlank(record[field.name]) && hasControl({ ...field, readOnly: false }),
     )
-    if (missing.length > 0) setAsking({ kind: 'transition', transition, fields: missing })
+    if (missing.length > 0) setAsking({ kind: 'transition', transition, fields: missing, version: record.version })
     else void direct({ status: transition.to })
   }
 
   /** A change sent with nothing asked first: there is no field to say a rejection under, so the screen says why. */
   async function direct(changes: Record<string, string | null>) {
-    const rejected = await change(changes)
-    if (rejected.length === 0) return
-    const reasons = rejected.map((error) => {
-      const field = document.fields.find((known) => known.name === error.field)
-      const reason = describeError(error, field)
-      return field ? t('errorOfField', { label: field.label, reason }) : reason
-    })
-    setProblem({ kind: 'failed', reason: reasons.join(' ') })
+    const rejected = await change(changes, record.version)
+    if (rejected.length > 0) setProblem({ kind: 'rejected', errors: rejected })
   }
 
   const cancel = () => {
@@ -156,12 +169,12 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
             {t('edit')}
           </a>
         )}
-        {document.catalog && canAct && <CatalogActions document={document} value={record} disabled={sending} onAct={(action, done) => void act(action, done)} />}
         {/* While something is being asked for, the actions wait: one thing at a time. */}
+        {!asking && document.catalog && canAct && <CatalogActions document={document} value={record} disabled={sending} onAct={(action, done) => void act(action, done)} />}
         {!asking &&
           accountFields.map((field) => (
             <span key={field.name} className="action-group">
-              <button type="button" disabled={sending} onClick={() => setAsking({ kind: 'assign', field })}>
+              <button type="button" disabled={sending} onClick={() => setAsking({ kind: 'assign', field, version: record.version })}>
                 {accountFields.length > 1 ? `${t('assign')}: ${field.label}` : t('assign')}
               </button>
               {assigned(field) !== me && (
@@ -188,13 +201,13 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
 
       {/* The region stays and what it says is new each time: the same words twice in a row are said twice. */}
       <p role="status" className="visually-hidden">
-        {said && <span key={moves}>{said}</span>}
+        {said && <span key={moves}>{toldOf(document, record, said)}</span>}
       </p>
 
       {problem && (
-        <Notice tone={problem.kind === 'failed' ? 'danger' : 'warning'} role="alert">
-          <p>{problem.kind === 'failed' ? problem.reason : t(problem.kind === 'conflict' ? 'changedElsewhere' : 'finalState')}</p>
-          {problem.kind !== 'failed' && (
+        <Notice tone={problem.kind === 'failed' || problem.kind === 'rejected' ? 'danger' : 'warning'} role="alert">
+          <p>{problemOf(document, problem)}</p>
+          {(problem.kind === 'conflict' || problem.kind === 'final') && (
             <button type="button" onClick={onReload}>
               {t('reload')}
             </button>
@@ -208,7 +221,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
           asking={asking}
           record={record}
           sending={sending}
-          onSend={(values) => change({ status: asking.transition.to, ...values })}
+          onSend={(values) => change({ status: asking.transition.to, ...values }, asking.version)}
           onCancel={cancel}
         />
       )}
@@ -219,7 +232,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
           field={asking.field}
           current={assigned(asking.field) ?? ''}
           sending={sending}
-          onSend={(account) => change({ [asking.field.name]: account || null })}
+          onSend={(account) => change({ [asking.field.name]: account || null }, asking.version)}
           onCancel={cancel}
         />
       )}
@@ -259,6 +272,23 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
   )
 }
 
+/** Why an action did not go through, in words. */
+function problemOf(document: DocumentDescription, problem: Problem): string {
+  if (problem.kind === 'failed') return t(problem.reason)
+  if (problem.kind !== 'rejected') return t(problem.kind === 'conflict' ? 'changedElsewhere' : 'finalState')
+  return problem.errors.map((error) => {
+    const field = document.fields.find((known) => known.name === error.field)
+    const reason = describeError(error, field)
+    return field ? t('errorOfField', { label: field.label, reason }) : reason
+  }).join(' ')
+}
+
+/** What went through, in words: what is about no file is about the record, by the name it has. */
+const toldOf = (document: DocumentDescription, record: DocumentRecord, said: Told): string =>
+  'changed' in said
+    ? said.changed.map((name) => shownChange(document, record, name)).join('. ')
+    : t(said.key, { name: said.name ?? String(record.name ?? '') })
+
 /** A field of the record as it was left, in words: its label and what it holds now. */
 function shownChange(document: DocumentDescription, record: DocumentRecord, name: string): string {
   const field = document.fields.find((known) => known.name === name)
@@ -286,7 +316,7 @@ function TransitionForm({ asking, record, sending, onSend, onCancel }: Transitio
   const fields = asking.fields.map((field) => ({ ...field, required: true, readOnly: false }))
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((field) => [field.name, textOf(record, field.name)])))
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<Said>('')
   const form = useRef<HTMLFormElement>(null)
   // What is asked for takes the cursor: the button that asked is no longer on the screen.
   useEffect(() => {
@@ -301,7 +331,7 @@ function TransitionForm({ asking, record, sending, onSend, onCancel }: Transitio
     const rejected = await onSend(values)
     if (rejected.length === 0) return
     setErrors(rejected)
-    setProblem(t('saveRejected'))
+    setProblem('saveRejected')
     const first = rejected.find((error) => fields.some((field) => field.name === error.field))
     if (first) focusField(form.current, first.field)
   }
@@ -313,7 +343,7 @@ function TransitionForm({ asking, record, sending, onSend, onCancel }: Transitio
     <form ref={form} onSubmit={submit} noValidate className="form boxed">
       {said && (
         <Notice tone="danger" role="alert" className="form-problem">
-          <p>{said}</p>
+          <p>{t(said)}</p>
           {orphans.map((error) => (
             <p key={error.field}>{describeError(error)}</p>
           ))}
@@ -422,7 +452,7 @@ interface HistoryProps {
   document: DocumentDescription
   id: string
   moves: number
-  onChange: (said: string) => void
+  onChange: Tell
   /** The box to comment, above the timeline: the newest goes on top. */
   children?: React.ReactNode
 }

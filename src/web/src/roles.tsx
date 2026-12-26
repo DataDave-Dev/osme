@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { ArrowLeft, CircleCheck, CircleOff, Plus, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
-import { api, ApiFailure, type FieldError, type Grant, type PermissionCatalog, type Role } from './api'
+import { api, ApiFailure, type FieldError, type Grant, notSaved, type PermissionCatalog, type Role } from './api'
 import { FormProblem, TextField } from './forms'
-import { describeError, type MessageKey, named, t } from './messages'
+import { describeError, type MessageKey, named, type Said, t } from './messages'
 import { NEW_ROLE_PATH, rolePath, ROLES_PATH } from './paths'
 import { holdBack, standingProblem } from './required'
 import { Loaded } from './screens'
 import { VIEW } from './session'
 import { ScreenHeader } from './shell'
 import { Notice, ScreenMessage, Tag } from './ui'
-import { useLoad } from './useLoad'
+import { rebased, useLoad, useLoaded } from './useLoad'
 
 const USERS_VIEW = VIEW.users
 const CHANGE_LOG_VIEW = VIEW.changeLog
@@ -64,8 +64,8 @@ export function RolesScreen() {
                     <td>
                       <a href={rolePath(role.id)}>{named('role', role.name)}</a>
                     </td>
-                    <td>{t(originOf(role))}</td>
-                    <td>
+                    <td data-label={t('origin')}>{t(originOf(role))}</td>
+                    <td data-label={t('state')}>
                       {role.isActive ? (
                         <Tag tone="success" icon={<CircleCheck aria-hidden="true" size={14} />}>
                           {t('roleState.active')}
@@ -74,7 +74,9 @@ export function RolesScreen() {
                         <Tag icon={<CircleOff aria-hidden="true" size={14} />}>{t('roleState.inactive')}</Tag>
                       )}
                     </td>
-                    <td className="muted">{summaryOf(role, catalog)}</td>
+                    <td className="muted" data-label={t('grants')}>
+                      {summaryOf(role, catalog)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -103,12 +105,16 @@ export function RoleScreen({ id }: { id: string | null }) {
 type See = 'none' | 'own' | 'all'
 
 function RoleForm({ initial, catalog }: { initial: Role | null; catalog: PermissionCatalog }) {
-  const [role, setRole] = useState(initial)
   const [name, setName] = useState(initial?.name ?? '')
   const [granted, setGranted] = useState<Grant[]>(initial?.permissions ?? [])
+  // A name nobody is changing follows the language; one being typed stays. So with each permission.
+  const [role, setRole] = useLoaded(initial, (next, before) => {
+    if (name === before?.name) setName(next?.name ?? '')
+    setGranted(rebased(granted, before?.permissions ?? [], next?.permissions ?? [], (permission) => permission.key))
+  })
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [problem, setProblem] = useState('')
-  const [said, setSaid] = useState('')
+  const [problem, setProblem] = useState<Said>('')
+  const [said, setSaid] = useState<Said>('')
   const [sending, setSending] = useState(false)
   const [asking, setAsking] = useState(false)
 
@@ -148,13 +154,13 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
       setName(saved.name)
       setGranted(saved.permissions)
       setAsking(false)
-      setSaid(t('done'))
+      setSaid('done')
       after?.(saved)
     } catch (error) {
       const failure = error instanceof ApiFailure ? error : null
       const rejected = failure?.code === 'validation' ? failure.fields : []
       setErrors(rejected)
-      setProblem(t(failure?.code === 'system_role' ? 'systemRole' : rejected.length > 0 ? 'saveRejected' : 'saveFailed'))
+      setProblem(failure?.code === 'system_role' ? 'systemRole' : rejected.length > 0 ? 'saveRejected' : notSaved(error))
     } finally {
       setSending(false)
     }
@@ -209,7 +215,7 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
         </FormProblem>
         {said && (
           <Notice tone="success" role="status">
-            {said}
+            {t(said)}
           </Notice>
         )}
 
