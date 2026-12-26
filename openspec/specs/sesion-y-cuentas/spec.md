@@ -94,7 +94,7 @@ Cuando no esté permitido, entrar en un equipo SHALL terminar las demás sesione
 - **AND** el ajuste queda como estaba
 
 ### Requirement: La lista de usuarios ofrece las acciones de cada cuenta
-La interfaz SHALL ofrecer en cada renglón de la lista de usuarios, salvo en el de la cuenta propia y en el de la cuenta de sistema, editar la cuenta y un menú con poner contraseña temporal, desbloquear cuando la cuenta está bloqueada, y desactivar o reactivar según su estado. Desbloquear y reactivar SHALL actuar desde la lista; desactivar SHALL pedir confirmación en el mismo renglón; editar y poner contraseña temporal SHALL llevar a la pantalla de la cuenta. La lista NO SHALL mostrar ningún formulario.
+La interfaz SHALL ofrecer en cada renglón de la lista de usuarios, salvo en el de la cuenta propia y en el de la cuenta de sistema, editar la cuenta y un menú con poner contraseña temporal, desbloquear cuando la cuenta está bloqueada, y desactivar o reactivar según su estado. Desbloquear y reactivar SHALL actuar desde la lista; desactivar SHALL pedir confirmación en el mismo renglón; editar y poner contraseña temporal SHALL llevar a la pantalla de la cuenta. El menú SHALL cerrarse cuando el cursor pasa con el teclado a otro control de la página, dejándolo ahí. La lista NO SHALL mostrar ningún formulario.
 
 #### Scenario: Desactivar desde la lista
 - **WHEN** elige desactivar una cuenta en el menú de su renglón y confirma
@@ -103,6 +103,10 @@ La interfaz SHALL ofrecer en cada renglón de la lista de usuarios, salvo en el 
 #### Scenario: Cancelar la confirmación
 - **WHEN** elige desactivar y cancela
 - **THEN** la cuenta no cambia
+
+#### Scenario: Salir del menú de un renglón con Tab
+- **WHEN** el menú de un renglón está abierto y la persona sale de él con Tab
+- **THEN** el menú se cierra y el cursor queda en el control que seguía
 
 #### Scenario: Contraseña temporal desde la lista
 - **WHEN** elige poner contraseña temporal en el menú de un renglón

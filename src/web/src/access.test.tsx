@@ -240,7 +240,7 @@ test('a refused sign-in says so without saying which was wrong, and can be tried
 
   expect(await screen.findByRole('alert')).toHaveTextContent('El usuario o la contraseña no son correctos.')
   expect(screen.getByLabelText('Usuario')).toHaveValue('admin')
-  expect(screen.getByRole('button', { name: 'Entrar' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Entrar' })).not.toHaveAttribute('aria-disabled')
 })
 
 test('too many sign-ins are told apart from a wrong one, and say how long to wait', async () => {
@@ -253,7 +253,7 @@ test('too many sign-ins are told apart from a wrong one, and say how long to wai
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un minuto y vuelve a intentarlo.')
   expect(screen.getByLabelText('Usuario')).toHaveValue('admin')
-  expect(screen.getByRole('button', { name: 'Entrar' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Entrar' })).not.toHaveAttribute('aria-disabled')
 })
 
 // ---- Remembering the username ----
@@ -380,14 +380,30 @@ test.each(['a.b-c_9', 'abc', 'a'.repeat(50)])('a username of any allowed shape (
   expect(remember()).toBeChecked()
 })
 
+test('holding Enter down sends the sign-in once: a refusal each time would lock the account', async () => {
+  serve({ [SESSION]: ok(signedOut) })
+  render(<App />)
+  const username = await screen.findByLabelText('Usuario')
+  const held = { key: 'Enter', repeat: true }
+
+  // What a key held down does is stopped before the browser takes it for one more press.
+  expect(fireEvent.keyDown(screen.getByRole('button', { name: 'Entrar' }), held)).toBe(false)
+  expect(fireEvent.keyDown(username, held)).toBe(false)
+  expect(fireEvent.keyDown(username, { key: 'Enter' })).toBe(true)
+  expect(fireEvent.keyDown(username, { key: 'a', repeat: true })).toBe(true)
+})
+
 test('while the sign-in travels the box cannot be changed', async () => {
   serve({ [SESSION]: ok(signedOut), 'POST /api/session': () => new Promise(() => {}) })
   render(<App />)
   await screen.findByLabelText('Usuario')
-  expect(remember()).toBeEnabled()
+  expect(remember()).not.toHaveAttribute('aria-disabled')
   await enter('admin')
 
-  expect(remember()).toBeDisabled()
+  // Said and not disabled for the browser, which would take the cursor from it.
+  expect(remember()).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.click(remember())
+  expect(remember()).not.toBeChecked()
 })
 
 test('without storage in the browser the entrance works and remembers nothing', async () => {
@@ -767,7 +783,7 @@ test('while the setup travels there is no going back to a step', async () => {
   expect(screen.getByRole('button', { name: 'Anterior' })).toBeEnabled()
   await create()
 
-  expect(await screen.findByRole('button', { name: 'Creando…' })).toBeDisabled()
+  expect(await screen.findByRole('button', { name: 'Creando…' })).toHaveAttribute('aria-disabled', 'true')
   expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled()
 })
 
@@ -943,7 +959,7 @@ test('changing the password with the server too busy says to wait, and keeps wha
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos. Espera un minuto y vuelve a intentarlo.')
   expect(screen.getByLabelText('Contraseña actual')).toHaveValue('Abcdef1!')
-  expect(screen.getByRole('button', { name: 'Cambiar contraseña' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Cambiar contraseña' })).not.toHaveAttribute('aria-disabled')
 })
 
 test('a signed-in account changes its own password from inside the application and can cancel', async () => {

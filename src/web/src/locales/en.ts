@@ -20,6 +20,7 @@ export const en: Messages = {
   backToList: 'Back to list',
   noOption: 'None selected',
   saveFailed: 'Could not save. Please try again.',
+  saveTimedOut: 'The server took too long to answer. It may have been saved: check before trying again.',
   saveRejected: 'There are fields to fix.',
   open: 'Open',
   yes: 'Yes',

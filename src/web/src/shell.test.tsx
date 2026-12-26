@@ -435,6 +435,28 @@ test('top bar places logo and module before the sidebar toggle button', async ()
   expect(children.indexOf('icon')).toBeLessThan(children.indexOf('search'))
 })
 
+test('the menu of the account closes when the cursor leaves it with the tab key, and the cursor goes on its way', async () => {
+  serve({ ...frame(), ...screens })
+  open('#/sample.request')
+  await screen.findByRole('cell', { name: 'Only' })
+
+  await openAccount()
+  // Inside it, the tab key goes from one thing to the next: both languages, the password and leaving.
+  for (let step = 0; step < 4; step++) await userEvent.tab()
+  expect(screen.getByRole('menuitem', { name: 'Salir' })).toHaveFocus()
+  await userEvent.tab()
+
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  expect(document.activeElement).not.toBe(document.body)
+  expect(screen.getByRole('button', { name: 'Ana Admin' })).not.toHaveFocus()
+
+  // Backwards too, from its button to the search.
+  await openAccount()
+  await userEvent.tab({ shift: true })
+  expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  expect(screen.getByRole('searchbox')).toHaveFocus()
+})
+
 test('the language in sight is marked in the menu of the account, and choosing one leaves the cursor on its button', async () => {
   serve({ ...frame(), ...screens })
   open('#/sample.request')

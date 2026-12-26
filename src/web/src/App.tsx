@@ -52,8 +52,18 @@ function Unreachable({ retry }: { retry: () => void }) {
   )
 }
 
+/** A key held down is one press: what is refused is not sent again and again, which at the entrance would lock the account. */
+function sendOnce(event: KeyboardEvent) {
+  if (event.repeat && event.key === 'Enter' && event.target instanceof Element && event.target.matches('input, select, button[type="submit"]')) event.preventDefault()
+}
+
 /** The application decides its first screen from what the server says of whoever is in front of it. */
 export default function App() {
+  useEffect(() => {
+    document.addEventListener('keydown', sendOnce)
+    return () => document.removeEventListener('keydown', sendOnce)
+  }, [])
+
   return (
     <LanguageProvider>
       <AppContent />

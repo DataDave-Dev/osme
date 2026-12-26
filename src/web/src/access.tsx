@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { api, type SessionState, type SignedIn } from './api'
+import { api, type SessionState, type SignedIn, TIMED_OUT, UNREACHABLE } from './api'
 import { FrontLogo } from './brand-logo'
 import { FormProblem, PasswordField, PasswordRules, RepeatField, TextField } from './forms'
 import { type Language, type MessageKey, t, useLanguage } from './messages'
@@ -157,7 +157,8 @@ export function SignInScreen({ company, onDone }: { company?: string; onDone: (s
       rememberUsername(keep ? state.account.username : null)
       onDone(state)
     },
-    { invalid_credentials: 'invalidCredentials', too_many_attempts: 'tooManyAttempts' },
+    // Entering saves nothing: with no answer, all there is to say is that there was none.
+    { invalid_credentials: 'invalidCredentials', too_many_attempts: 'tooManyAttempts', [TIMED_OUT]: 'loadFailed', [UNREACHABLE]: 'loadFailed' },
   )
   const { form } = send
 
@@ -169,6 +170,7 @@ export function SignInScreen({ company, onDone }: { company?: string; onDone: (s
   // Both are asked for before sending, without asterisks: here it is plain what is needed (decision 0033).
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (send.sending) return
     if (!holdBack(send.form.current, ['username', 'password'], { username, password }, send)) void send.submit()
   }
 
@@ -198,11 +200,11 @@ export function SignInScreen({ company, onDone }: { company?: string; onDone: (s
             }
           />
           <label className="choice">
-            <input type="checkbox" name="remember" checked={keep} disabled={send.sending} onChange={(event) => setKeep(event.target.checked)} />
+            <input type="checkbox" name="remember" checked={keep} aria-disabled={send.sending || undefined} onChange={(event) => !send.sending && setKeep(event.target.checked)} />
             {t('rememberUsername')}
           </label>
           <div className="form-actions">
-            <button type="submit" className="primary" disabled={send.sending}>
+            <button type="submit" className="primary" aria-disabled={send.sending || undefined}>
               {t(send.sending ? 'signingIn' : 'signIn')}
             </button>
           </div>
@@ -461,7 +463,7 @@ export function SetupScreen({ onDone }: { onDone: (state: SignedIn) => void }) {
                 {t('previous')}
               </button>
             )}
-            <button type="submit" className="primary" disabled={send.sending}>
+            <button type="submit" className="primary" aria-disabled={send.sending || undefined}>
               {step < REVIEW ? t('next') : t(send.sending ? 'setupSubmitting' : 'setupSubmit')}
               <Arrow />
             </button>
@@ -483,6 +485,7 @@ export function PasswordForm({ onDone, cancelHref }: { onDone: (state: SignedIn)
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (send.sending) return
     if (holdBack(send.form.current, ['current_password', 'password', 'repeat'], values, send)) return
     if (values.repeat !== values.password) send.refuse(mismatch('repeat'))
     else void send.submit()
@@ -521,7 +524,7 @@ export function PasswordForm({ onDone, cancelHref }: { onDone: (state: SignedIn)
         autoComplete="new-password"
       />
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={send.sending}>
+        <button type="submit" className="primary" aria-disabled={send.sending || undefined}>
           {t(send.sending ? 'changingPassword' : 'changePassword')}
         </button>
         {cancelHref && (

@@ -63,7 +63,7 @@ function SettingsForm({ initial }: { initial: AccessSettings }) {
         </span>
       </label>
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={sending}>
+        <button type="submit" className="primary" aria-disabled={sending || undefined}>
           {t(sending ? 'saving' : 'save')}
         </button>
       </div>

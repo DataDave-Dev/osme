@@ -72,11 +72,14 @@ function MoreMenu({ label, children }: { label: string; children: (close: () => 
       button.current?.focus()
     }
     document.addEventListener('pointerdown', away)
+    // The cursor went on to something else of the page: the menu does not stay over it.
+    document.addEventListener('focusin', away)
     document.addEventListener('keydown', key)
     window.addEventListener('scroll', close, true)
     window.addEventListener('resize', close)
     return () => {
       document.removeEventListener('pointerdown', away)
+      document.removeEventListener('focusin', away)
       document.removeEventListener('keydown', key)
       window.removeEventListener('scroll', close, true)
       window.removeEventListener('resize', close)
@@ -99,7 +102,8 @@ function MoreMenu({ label, children }: { label: string; children: (close: () => 
         <span className="visually-hidden">{t('more')}</span>
       </button>
       {place && (
-        <div className="menu" style={place}>
+        // What is chosen goes away with the list: the cursor is left on the button that opens it.
+        <div className="menu" style={place} onClick={() => button.current?.focus()}>
           {children(close)}
         </div>
       )}
@@ -141,11 +145,11 @@ function UsersTable({ initial }: { initial: UserAccount[] }) {
     try {
       const next = await api.updateUser(user.id, what)
       setUsers((current) => current.map((candidate) => (candidate.id === next.id ? next : candidate)))
+      setConfirming(null)
       setSaid('done')
     } catch (error) {
       setProblem(refusalOf(error).problem)
     } finally {
-      setConfirming(null)
       setSending(false)
     }
   }
@@ -189,7 +193,7 @@ function UsersTable({ initial }: { initial: UserAccount[] }) {
                   ) : confirming === user.id ? (
                     <div className="row-actions" role="group" aria-label={t('confirmDeactivate', { name: nameOf(user) })}>
                       <span>{t('confirmDeactivateShort')}</span>
-                      <button type="button" className="danger" disabled={sending} onClick={() => void change(user, { is_active: false })}>
+                      <button type="button" className="danger" aria-disabled={sending || undefined} onClick={() => void change(user, { is_active: false })}>
                         {t('confirm')}
                       </button>
                       <button type="button" className="plain" onClick={() => setConfirming(null)}>
@@ -369,6 +373,7 @@ function NewUserSteps({ roles }: { roles: NamedRole[] }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
+        if (sending) return
         if (holdBack(event.currentTarget, STEP_REQUIRED[step] ?? [], values, { setErrors, setProblem })) return
         if (step === 4) return review.isTooSoon() ? undefined : void create()
         settle()
@@ -490,7 +495,7 @@ function NewUserSteps({ roles }: { roles: NamedRole[] }) {
             {t('previous')}
           </button>
         )}
-        <button type="submit" className="primary" disabled={sending}>
+        <button type="submit" className="primary" aria-disabled={sending || undefined}>
           {step < 4 ? t('next') : t(sending ? 'creatingAccount' : 'createAccount')}
         </button>
         <a className="button plain" href={USERS_PATH}>
@@ -613,7 +618,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
           >
             <RoleChoices roles={roles} chosen={chosen} onChange={setChosen} />
             <div className="form-actions">
-              <button type="submit" className="primary" disabled={sending}>
+              <button type="submit" className="primary" aria-disabled={sending || undefined}>
                 {t('saveRoles')}
               </button>
             </div>
@@ -628,7 +633,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
                   <strong>{t('unlock')}</strong>
                   <p className="hint">{t('unlockEffect')}</p>
                 </div>
-                <button type="button" disabled={sending} onClick={() => void change({ unlock: true })}>
+                <button type="button" aria-disabled={sending || undefined} onClick={() => void change({ unlock: true })}>
                   {t('unlock')}
                 </button>
               </div>
@@ -645,6 +650,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
                   style={{ flex: '1 1 100%' }}
                   onSubmit={(event) => {
                     event.preventDefault()
+                    if (sending) return
                     if (!holdBack(event.currentTarget, ['password'], { password: temporary }, { setErrors, setProblem })) void change({ password: temporary })
                   }}
                 >
@@ -659,7 +665,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
                     autoComplete="off"
                   />
                   <div className="form-actions">
-                    <button type="submit" className="primary" disabled={sending}>
+                    <button type="submit" className="primary" aria-disabled={sending || undefined}>
                       {t('setTemporary')}
                     </button>
                     <button type="button" className="plain" onClick={cancelPassword}>
@@ -683,7 +689,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
                 {asking === 'deactivate' ? (
                   <div className="form-actions" role="group" aria-label={t('confirmDeactivate', { name: nameOf(user) })}>
                     <span>{t('confirmDeactivate', { name: nameOf(user) })}</span>
-                    <button type="button" className="danger" disabled={sending} onClick={() => void change({ is_active: false })}>
+                    <button type="button" className="danger" aria-disabled={sending || undefined} onClick={() => void change({ is_active: false })}>
                       {t('confirm')}
                     </button>
                     <button type="button" className="plain" onClick={() => setAsking(null)}>
@@ -702,7 +708,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
                   <strong>{t('reactivate')}</strong>
                   <p className="hint">{t('reactivateEffect')}</p>
                 </div>
-                <button type="button" disabled={sending} onClick={() => void change({ is_active: true })}>
+                <button type="button" aria-disabled={sending || undefined} onClick={() => void change({ is_active: true })}>
                   {t('reactivate')}
                 </button>
               </div>

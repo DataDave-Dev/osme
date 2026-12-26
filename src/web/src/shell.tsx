@@ -85,9 +85,12 @@ function AccountMenu({ account, onSignOut }: { account: SignedIn; onSignOut: () 
       button.current?.focus()
     }
     document.addEventListener('pointerdown', away)
+    // The cursor went on to something else of the page: the menu does not stay over it.
+    document.addEventListener('focusin', away)
     document.addEventListener('keydown', key)
     return () => {
       document.removeEventListener('pointerdown', away)
+      document.removeEventListener('focusin', away)
       document.removeEventListener('keydown', key)
     }
   }, [open])
