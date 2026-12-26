@@ -172,6 +172,11 @@ Ninguna. Las dieciocho quedaron autorizadas el 2026-12-10 (decisión 12).
 - **Calendario propio bilingüe (`1A`).** Se reemplaza `<input type="date">` en `ChangeLogScreen` por `DateField` (`date-picker.tsx`), con entrada `dd/mm/aaaa` en español y `mm/dd/aaaa` en inglés y calendario flotante traducido al idioma activo (inicio en lunes en `es` y domingo en `en`).
 - **Posición del botón de barra lateral y variables CSS (`2.1-A`, `2.2-A`).** En `.app-header` el botón `<PanelLeft />` pasa inmediatamente después del logo y del rótulo de módulo (cuando existe), manteniendo la barra lateral y el cajón móvil abriendo desde la izquierda (`margin-left: auto` en `.account` para móvil y `margin-left: 0` en `.sidebar` en `< 768 px`). Se corrigen las variables CSS indefinidas en `styles.css` usando los tokens reales de `:root`.
 
+### Decisión 14: La barra lateral va a la izquierda desde 768 px (`2026-12-26`, David De Leon)
+- **Qué se vio.** Entre 768 y 820 px la barra abierta se ponía arriba del contenido y ocupaba casi media pantalla. Venía de antes de este change y ninguna spec lo cubría.
+- **Decidido.** Desde 768 px la barra va a la izquierda, como en escritorio. A 768 px quedan unos 520 px para el contenido, y las tablas anchas se desplazan dentro de su tarjeta.
+- **Descartado.** Usar el cajón hasta 820 px, que cambiaba el límite de 768 px de la decisión 8, y llevarlo al backlog.
+
 ## Open Questions
 
 Ninguna.

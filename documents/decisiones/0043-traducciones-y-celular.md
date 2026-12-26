@@ -1,6 +1,6 @@
 # 0043 — Traducciones por paquete, idioma en el navegador e interfaz adaptable a celular
 
-Fecha: 2026-12-11 · Estado: propuesto, por aprobar · Decidió: DataDave-Dev · Relacionado: [decisión 0011](0011-comunidad-e-idiomas.md), [decisión 0004](0004-stack-dotnet-react.md), [interfaz](../arquitectura/interfaz.md), change `0-4-1`
+Fecha: 2026-12-11 · Estado: decidido (aprobada por David De Leon el 2026-12-26) · Decidió: David De Leon (DataDave-Dev) · Relacionado: [decisión 0011](0011-comunidad-e-idiomas.md), [decisión 0004](0004-stack-dotnet-react.md), [interfaz](../arquitectura/interfaz.md), change `0-4-1`
 
 ## Decisión
 
