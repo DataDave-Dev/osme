@@ -812,7 +812,7 @@ Cuando lo que se cortó es un guardado, la interfaz NO SHALL afirmar que no se g
 
 Mientras viaja un envío, el control desde el que se hizo SHALL conservar el cursor, SHALL decir a un lector de pantalla que no está disponible y NO SHALL enviar otra vez. Si el servidor rechaza el envío sin señalar un campo, el cursor SHALL seguir en ese control o, si era una opción de un menú, en el botón que lo abre.
 
-Mantener Enter oprimido SHALL contar como una sola pulsación.
+Mantener Enter oprimido en un formulario SHALL enviarlo una sola vez.
 
 #### Scenario: Enter mantenido
 - **WHEN** una persona deja oprimido Enter en la entrada con una contraseña equivocada

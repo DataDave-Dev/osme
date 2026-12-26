@@ -124,6 +124,8 @@ Lo que el cierre del `0-3-3` dejó sin comprobar, llevado aquí a pedido de Davi
 Llevado aquí el 2026-12-26 por la revisión independiente de los arreglos de los issues #32, #36 y #38. No impide cerrarlos.
 
 - **Reintentar una edición que sí se guardó dice que la cambió otra persona.** Si el servidor tarda más de 30 segundos pero guarda, el segundo intento lleva la versión anterior y el aviso dice "Otra persona cambió este registro… Nada se guardó", que en ese caso es falso. No se pierde nada: al recargar se ve lo guardado. Leído en el código, sin verlo en pantalla. Sin change asignado; sin issue todavía.
+- **Enter mantenido en un botón que no envía un formulario repite la acción.** En la lista de Usuarios, dejar oprimido Enter sobre "Sí, desactivar" vuelve a enviar tras cada rechazo hasta soltar la tecla; en "Desbloquear" sale un solo envío, pero el menú "Más" se abre y se cierra solo. No duplica ni bloquea nada. Contarlo como una pulsación en todos los botones quitaría la repetición de "Subir" y "Bajar" de los catálogos y del calendario, donde puede servir. Sin change asignado; sin issue todavía.
+- **"Desactivar cuenta" deja el cursor en ninguna parte.** Al elegirla en el menú "Más" con el teclado, aparece la confirmación pero el cursor no pasa a ella. Es anterior a estos arreglos. Sin change asignado; sin issue todavía.
 
 ## Para las notas del release 0.1
 
