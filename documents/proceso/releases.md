@@ -42,6 +42,6 @@ Un agente prepara el release; no lo lanza ni lo firma. Si un requisito no se pud
 4. Etiquetar `vX.Y.Z` en `main`.
 5. Publicar el Release de GitHub con ese mismo texto en inglés y español, inglés primero ([decisión 0038](../decisiones/0038-ingles-primero-en-github.md)) y, cuando exista, el instalador adjunto. Mientras la versión sea `0.x`, marcado como pre-release.
 
-## 5. Pendientes
+## 5. Versión, borrador y CHANGELOG
 
-Los de la [decisión 0037](../decisiones/0037-releases.md): quién hace la instalación limpia y dónde, dónde vive el número de versión en el código, cuándo nace `CHANGELOG.md` y si la publicación se automatiza.
+Decidido por David De Leon (DataDave-Dev) el 2026-12-26 ([decisión 0047](../decisiones/0047-como-se-arma-un-release.md)): la versión vive solo en `Directory.Build.props`; al empujar la etiqueta, GitHub deja un release en borrador con el instalador y su huella, que un desarrollador revisa y publica; `CHANGELOG.md` nace con el primer release; la instalación limpia la hace David en una PC con Windows. Se construye en el change `0-5-1`.
