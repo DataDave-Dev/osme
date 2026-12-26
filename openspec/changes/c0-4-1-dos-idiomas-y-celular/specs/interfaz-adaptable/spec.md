@@ -37,6 +37,11 @@ El cajón SHALL cerrarse al elegir una opción de navegación, al pulsar la tecl
 - **WHEN** el cajón de navegación está abierto en pantalla de celular y la persona vuelve atrás en el navegador
 - **THEN** el cajón se cierra y sigue en la misma pantalla
 
+#### Scenario: Recargar la página con el cajón abierto
+- **WHEN** la persona recarga la página con el cajón abierto y después vuelve atrás en el navegador
+- **THEN** tras recargar el cajón está cerrado
+- **AND** volver atrás lleva a la pantalla anterior, sin un paso que no hace nada
+
 #### Scenario: Teclado dentro del cajón
 - **WHEN** el cajón de navegación está abierto y la persona recorre los controles con el tabulador
 - **THEN** el cursor no llega a ningún control de la pantalla que queda detrás
@@ -69,7 +74,7 @@ En pantallas de 768 px de ancho o más, las listas SHALL seguir mostrándose en 
 ### Requirement: El campo de fecha se usa completo con teclado y en celular
 El campo de fecha SHALL aceptar la fecha escrita en el formato del idioma activo y SHALL ofrecer un calendario que se puede recorrer, elegir y cerrar solo con el teclado, anuncia cada día con su fecha completa a un lector de pantalla y no se sale de la ventana en ningún ancho desde 320 px.
 
-Cuando la fecha escrita no exista o quede fuera del rango permitido, el sistema SHALL conservarla a la vista con el motivo en el idioma activo y NO SHALL usarla para filtrar.
+Cuando la fecha escrita no exista o quede fuera del rango permitido, el sistema SHALL conservarla a la vista con el motivo en el idioma activo y NO SHALL usarla para filtrar. Limpiar SHALL borrarla también en ese caso.
 
 #### Scenario: Elegir un día con el teclado
 - **WHEN** alguien abre el calendario, se mueve con las flechas y pulsa Enter
@@ -84,3 +89,8 @@ Cuando la fecha escrita no exista o quede fuera del rango permitido, el sistema 
 - **WHEN** alguien escribe 31/02/2026, o una fecha posterior al fin del rango, y sale del campo
 - **THEN** lo escrito sigue ahí con el motivo debajo
 - **AND** la lista no se filtra por esa fecha
+- **AND** Limpiar, en el calendario, borra lo escrito y el motivo
+
+#### Scenario: Fecha que solo existe en el otro idioma
+- **WHEN** alguien escribe 12/31/2026 con la interfaz en español y cambia a inglés
+- **THEN** el motivo desaparece y la fecha cuenta como el 31 de diciembre de 2026

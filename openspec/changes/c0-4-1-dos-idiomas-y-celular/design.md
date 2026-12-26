@@ -213,6 +213,29 @@ Las revisiones de seguridad y de código (tarea 10.5) y la trazabilidad (10.2) d
 
 Al escribir la prueba del escenario "Mensaje de rechazo en el idioma elegido" se vio que un guardado rechazado por falta de permiso decía "No se pudo guardar". La spec pide leer el motivo, así que ahora dice "Tu cuenta no tiene permiso para esto.", texto que ya existía.
 
+### Decisión 16: Qué se hace con lo que encontró la segunda revisión (`2026-12-26`, David De Leon)
+
+Con la decisión 15 ya construida, tres agentes distintos y sin contexto revisaron seguridad, código y trazabilidad: cero hallazgos críticos, cero altos, uno medio y trece bajos, dos de ellos señalados en ambas revisiones.
+
+**Corregidos sin preguntar, porque incumplían lo ya decidido o la spec:**
+
+- El registro del servidor nombra un rol de fábrica por su nombre guardado (15.2).
+- `tz` rechaza los nombres de Windows (`UTC-11`) y los archivos `posix`, `right` y `posixrules` del sistema, que no son de la lista IANA (15.2).
+- El calendario se mide contra lo que se ve, sin contar la barra de desplazamiento (15.1).
+- Los roles de la sesión van en el orden del nombre que se muestra (15.2).
+
+**Decididos por David De Leon, con opciones a la vista:**
+
+1. **El medio y los dos bajos donde cambiar de idioma podía perder o pisar un dato: se corrigen aquí.**
+   - Una respuesta que se cruzó con un guardado no se usa: se vuelve a pedir. Vale para toda la interfaz, en `useLoad`.
+   - Una acción a medias se envía con la versión del registro que había al abrirla.
+   - Lo marcado en una cuenta o en un rol se combina con lo que acaba de llegar: lo que la persona tocó se queda y lo demás sigue al servidor. Roles y cuentas siguen sin llevar versión: dos personas que guardan a la vez, sin cambiar de idioma, todavía pueden pisarse. Eso es de antes de este change.
+2. **Los cinco bajos sueltos: se corrigen aquí.** Fecha que solo existe en el otro idioma; Limpiar con una fecha equivocada; recargar con el cajón abierto; nombre de fábrica al editar un valor de catálogo; espacios o comillas antes del signo de una fórmula en el CSV.
+3. **Textos fijos: se escribe el límite.** La verificación no ve un texto guardado en una variable, una lista o una función y dibujado después. La spec lo dice y esos casos se buscan en la revisión de código. **Descartado:** hacer fallar todo literal con espacio o mayúscula inicial, por la lista de excepciones que habría que mantener.
+4. **Paquete que no carga: se acepta.** Mientras un paquete está caído, el servidor no sabe cómo se llaman sus roles en el otro idioma y alguien podría crear uno con ese nombre; al volver el paquete habría dos iguales en ese idioma. Es muy raro y se arregla renombrando uno. **Descartado:** avisar en el registro al arrancar.
+
+**Sin comprobar:** cómo abren el CSV Excel, LibreOffice o Google Sheets reales, y si alguna versión toma por fórmula los signos de ancho completo (`＝`), que no llevan apóstrofo.
+
 ## Open Questions
 
 Ninguna.

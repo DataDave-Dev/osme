@@ -57,7 +57,7 @@ Un valor de cualquiera de los dos archivos NO SHALL poder ejecutarse como fórmu
 - **AND** los instantes y el encabezado de la fecha corresponden a la zona horaria indicada
 
 #### Scenario: Zona horaria desconocida al exportar usa la del servidor
-- **WHEN** se pide la exportación enviando un nombre de zona horaria inválido o vacío
+- **WHEN** se pide la exportación enviando un nombre de zona horaria vacío, inválido o que no es de la lista IANA
 - **THEN** la exportación termina sin error expresando los instantes en la zona horaria local del servidor
 
 #### Scenario: Exportar con filtros y más de 100 cambios
@@ -74,7 +74,7 @@ Un valor de cualquiera de los dos archivos NO SHALL poder ejecutarse como fórmu
 - **THEN** en el archivo ese valor queda escrito de modo que la hoja de cálculo lo muestra como texto
 
 #### Scenario: Fórmula escondida detrás de un punto y coma
-- **WHEN** se exporta a CSV un cambio cuyo valor lleva un punto y coma, un tabulador o un salto de línea seguido de un signo igual
+- **WHEN** se exporta a CSV un cambio cuyo valor lleva un punto y coma, un tabulador o un salto de línea seguido de un signo igual, también con espacios o comillas en medio
 - **THEN** ese signo queda escrito de modo que una hoja que separa por punto y coma o por tabulador también lo muestra como texto
 
 #### Scenario: Exportar a Excel

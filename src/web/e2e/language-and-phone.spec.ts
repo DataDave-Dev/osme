@@ -228,6 +228,13 @@ test.describe('with a session', () => {
     await drawer.getByRole('link', { name: 'Usuarios' }).click()
     await expect(page.getByRole('heading', { name: 'Usuarios' })).toBeVisible()
     await expect(drawer).toBeHidden()
+
+    // Loaded again with it open it is closed, and going back leads to the screen of before at the first try.
+    await opener.click()
+    await expect(drawer).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Usuarios' })).toBeVisible()
+    await expect(drawer).toBeHidden()
     await page.goBack()
     await expect(page.getByRole('heading', { name: 'Tickets' })).toBeVisible()
 
