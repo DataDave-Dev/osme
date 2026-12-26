@@ -251,7 +251,7 @@ Desde el change 0-4-1 ([decisión 0043](../decisiones/0043-traducciones-y-celula
 - `is_renamed`, `boolean NOT NULL DEFAULT false`, dice si el cliente cambió el nombre de un rol de fábrica. Es la misma columna que el motor pone a los valores de un catálogo.
 - La base guarda en `name` el texto en español con que nació el rol. Mientras `is_renamed` sea falso, el servidor entrega el nombre traducido según `origin`; cuando es verdadero, entrega `name` tal cual en todos los idiomas.
 - Un rol sin `origin` es del cliente: su `is_renamed` se queda en falso y su nombre nunca se traduce.
-- Una base anterior gana la columna al arrancar (`ADD COLUMN IF NOT EXISTS`). En ese mismo arranque queda en verdadero la de los roles de fábrica cuyo nombre ya era distinto del que declara su paquete.
+- Una base anterior gana la columna al arrancar, después de cargar los paquetes. En ese momento, y una sola vez, queda en verdadero la de los roles de fábrica cuyo nombre ya era distinto del que declara su paquete, y la de los roles de un paquete que no está cargado.
 
 ## La bitácora de cambios
 

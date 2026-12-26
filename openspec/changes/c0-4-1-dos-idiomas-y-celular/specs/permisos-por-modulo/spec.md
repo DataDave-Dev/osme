@@ -38,7 +38,11 @@ El sistema SHALL permitir que un paquete declare, junto a sus documentos, roles 
 
 El sistema SHALL crear esos roles la primera vez que carga el paquete, y desde entonces SHALL tratarlos como cualquier otro rol: se editan y se desactivan. El sistema NO SHALL ofrecer devolverlos a como venían.
 
-El sistema SHALL guardar, de cada rol de fábrica, si el cliente le cambió el nombre. Mientras el cliente no le haya cambiado el nombre (y siempre en el rol de administrador del sistema), el sistema SHALL entregar y mostrar el rol con su nombre traducido al idioma pedido en la petición, NO SHALL marcarlo como renombrado cuando se editen solo sus permisos o estado enviando su nombre en cualquiera de los idiomas del paquete, y SHALL rechazar que otro rol tome cualquiera de sus nombres de fábrica traducidos. En cuanto el cliente le cambie el nombre, el sistema SHALL mostrar ese nombre del cliente en todos los idiomas.
+El sistema SHALL guardar, de cada rol de fábrica, si el cliente le cambió el nombre. Mientras el cliente no le haya cambiado el nombre (y siempre en el rol de administrador del sistema), el sistema SHALL entregar y mostrar el rol con su nombre traducido al idioma pedido en la petición, NO SHALL marcarlo como renombrado cuando se editen solo sus permisos o estado enviando su nombre en cualquiera de los idiomas del paquete, y SHALL rechazar que otro rol tome cualquiera de sus nombres de fábrica traducidos, incluidos los del rol de administrador. En cuanto el cliente le cambie el nombre, aunque solo cambie mayúsculas y minúsculas, el sistema SHALL mostrar ese nombre del cliente en todos los idiomas.
+
+Cuando alguno de los nombres de un rol de fábrica nuevo, en cualquiera de los idiomas de su paquete, ya lo use otro rol, el sistema SHALL crearlo con el nombre de su paquete entre paréntesis y SHALL dejarlo dicho en el registro del servidor.
+
+El sistema SHALL entregar los roles en el orden alfabético del nombre que se muestra.
 
 El sistema NO SHALL volver a crear ni sobrescribir un rol de fábrica que ya creó una vez, aunque el cliente lo haya editado o desactivado, ni al reiniciar ni al actualizar el paquete.
 
@@ -65,6 +69,24 @@ El sistema NO SHALL cargar un paquete que declare un rol de fábrica sobre un do
 #### Scenario: Nombre de fábrica en otro idioma no puede repetirse mientras siga intacto
 - **WHEN** un rol de fábrica no renombrado se llama "Solicitante" en español y "Requester" en inglés, y alguien intenta crear otro rol llamado "Requester"
 - **THEN** el alta se rechaza señalando el nombre como repetido
+
+#### Scenario: Nadie más se llama como el rol de administrador
+- **WHEN** alguien con la vista Roles intenta crear un rol llamado "Administrador" o "Administrator"
+- **THEN** el alta se rechaza señalando el nombre como repetido
+
+#### Scenario: Rol del cliente que ya se llamaba como la traducción de uno de fábrica
+- **WHEN** el cliente ya tenía un rol propio con el nombre que un rol de fábrica lleva en otro idioma, y alguien le cambia los permisos sin tocar el nombre
+- **THEN** los permisos se guardan y el nombre queda como estaba
+
+#### Scenario: Rol de fábrica nuevo con un nombre ya usado en otro idioma
+- **WHEN** el cliente tiene un rol con el nombre en inglés de un rol de fábrica que todavía no se ha creado, y el servidor carga ese paquete
+- **THEN** el rol de fábrica se crea con el nombre de su paquete entre paréntesis
+- **AND** el registro del servidor lo dice
+
+#### Scenario: Instalación anterior con un rol de fábrica renombrado
+- **WHEN** arranca por primera vez este servidor sobre una base donde el cliente ya había renombrado un rol de fábrica
+- **THEN** ese rol conserva el nombre del cliente en todos los idiomas y los demás se traducen
+- **AND** si después el paquete corrige la etiqueta de un rol intacto, ese rol sigue contando como no renombrado
 
 #### Scenario: Un rol de fábrica editado sobrevive al reinicio
 - **WHEN** a un rol de fábrica se le quita un permiso y el servidor se reinicia

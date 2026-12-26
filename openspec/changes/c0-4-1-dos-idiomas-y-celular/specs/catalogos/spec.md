@@ -8,9 +8,9 @@ El sistema SHALL crear esos valores la primera vez que carga el catálogo, en el
 
 El sistema NO SHALL volver a crear ni sobrescribir un valor de fábrica que ya creó una vez, aunque el cliente lo haya editado o desactivado, ni al reiniciar ni al actualizar el paquete.
 
-Cuando una versión nueva del paquete trae un valor de fábrica que nunca se creó y cuyo nombre ya usa otro valor del catálogo, el sistema NO SHALL crearlo y SHALL dejarlo dicho en el registro del servidor.
+Cuando una versión nueva del paquete trae un valor de fábrica que nunca se creó y cuyo nombre, en cualquiera de los idiomas del paquete, ya usa otro valor del catálogo, el sistema NO SHALL crearlo y SHALL dejarlo dicho en el registro del servidor.
 
-El sistema SHALL guardar, de cada valor de fábrica, si el cliente le cambió el nombre. Mientras el cliente no le haya cambiado el nombre, el sistema SHALL entregar y mostrar ese valor con el nombre traducido al idioma pedido en la petición (tanto en el catálogo como en los registros que apuntan a él, en la lista para elegir y en el historial), NO SHALL marcarlo como renombrado cuando se editen otros datos suyos enviando su nombre en cualquiera de los idiomas del paquete, y SHALL rechazar que otro valor del mismo catálogo tome cualquiera de sus nombres de fábrica traducidos. En cuanto el cliente le cambie el nombre, el sistema SHALL mostrar ese nombre del cliente en todos los idiomas.
+El sistema SHALL guardar, de cada valor de fábrica, si el cliente le cambió el nombre. Mientras el cliente no le haya cambiado el nombre, el sistema SHALL entregar y mostrar ese valor con el nombre traducido al idioma pedido en la petición (tanto en el catálogo como en los registros que apuntan a él, en la lista para elegir y en el historial), NO SHALL marcarlo como renombrado cuando se editen otros datos suyos enviando su nombre en cualquiera de los idiomas del paquete, y SHALL rechazar que otro valor del mismo catálogo tome cualquiera de sus nombres de fábrica traducidos. En cuanto el cliente le cambie el nombre, aunque solo cambie mayúsculas y minúsculas, el sistema SHALL mostrar ese nombre del cliente en todos los idiomas.
 
 El sistema NO SHALL cargar un paquete cuyo catálogo no declare exactamente un valor de fábrica predeterminado, o repita una clave o un nombre entre sus valores de fábrica, y SHALL dejar registrado el motivo.
 
@@ -50,6 +50,11 @@ El sistema NO SHALL cargar un paquete cuyo catálogo no declare exactamente un v
 #### Scenario: Valor de fábrica nuevo con un nombre que el cliente ya usa
 - **WHEN** el cliente creó un valor "Urgente" y una versión nueva del paquete trae un valor de fábrica "Urgente"
 - **THEN** el catálogo sigue con un solo "Urgente", el del cliente
+- **AND** el registro del servidor dice qué valor de fábrica no se creó y por qué
+
+#### Scenario: Valor de fábrica nuevo con un nombre ya usado en otro idioma
+- **WHEN** el cliente tiene un valor propio con el nombre en inglés de un valor de fábrica que nunca se creó, y el servidor carga ese paquete
+- **THEN** el valor de fábrica no se crea y el del cliente queda como estaba
 - **AND** el registro del servidor dice qué valor de fábrica no se creó y por qué
 
 #### Scenario: Valor de fábrica nuevo sin choque

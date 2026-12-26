@@ -17,6 +17,11 @@ El sistema NO SHALL ofrecer la pantalla ni entregar ningún cambio a quien no ti
 - **THEN** recibe las etiquetas del documento, de los campos, de los estados y de los valores de fábrica no renombrados en inglés
 - **AND** los textos escritos por usuarios en los registros siguen tal como fueron capturados
 
+#### Scenario: Nombre de un valor de fábrica en la bitácora
+- **WHEN** alguien consulta en inglés el alta de un valor de fábrica que nadie ha renombrado
+- **THEN** su nombre se lee en inglés
+- **AND** en cuanto el cliente lo renombra, la bitácora cuenta el cambio con los nombres guardados, iguales en todos los idiomas
+
 #### Scenario: Filtrar por documento y fechas
 - **WHEN** alguien con la vista elige un documento y un rango de fechas
 - **THEN** ve solo los cambios de ese documento hechos en ese rango
@@ -40,7 +45,7 @@ El libro de Excel SHALL llevar, sobre la tabla, una franja con los colores de la
 
 El sistema NO SHALL ofrecer ni atender la exportación a quien tiene la vista pero no el permiso de exportar.
 
-Un valor de cualquiera de los dos archivos NO SHALL poder ejecutarse como fórmula al abrirlo en una hoja de cálculo.
+Un valor de cualquiera de los dos archivos NO SHALL poder ejecutarse como fórmula al abrirlo en una hoja de cálculo, tampoco cuando la hoja separa las columnas por punto y coma o por tabulador.
 
 #### Scenario: Exportar con permiso
 - **WHEN** una cuenta con la vista Bitácora y el permiso de exportar elige exportar en español
@@ -67,6 +72,10 @@ Un valor de cualquiera de los dos archivos NO SHALL poder ejecutarse como fórmu
 #### Scenario: Valor que parece fórmula
 - **WHEN** se exporta un cambio cuyo valor nuevo empieza con el signo igual
 - **THEN** en el archivo ese valor queda escrito de modo que la hoja de cálculo lo muestra como texto
+
+#### Scenario: Fórmula escondida detrás de un punto y coma
+- **WHEN** se exporta a CSV un cambio cuyo valor lleva un punto y coma, un tabulador o un salto de línea seguido de un signo igual
+- **THEN** ese signo queda escrito de modo que una hoja que separa por punto y coma o por tabulador también lo muestra como texto
 
 #### Scenario: Exportar a Excel
 - **WHEN** una cuenta con la vista Bitácora y el permiso de exportar elige exportar a Excel

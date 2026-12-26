@@ -22,7 +22,7 @@ En pantallas de menos de 768 px de ancho, la interfaz SHALL mantener oculta por 
 
 Dentro de ese cajón SHALL mostrarse el buscador de opciones y los grupos de navegación que la cuenta puede ver, y NO SHALL mostrarse opciones para las que la cuenta carece de permiso.
 
-El cajón SHALL cerrarse al elegir una opción de navegación, al pulsar la tecla Escape devolviendo el cursor al botón que lo abrió, al usar su control de cierre o al pulsar fuera del cajón. Si quien usa el sistema pidió reducir el movimiento en su dispositivo, el cajón SHALL aparecer y ocultarse sin desplazamiento lateral brusco.
+El cajón SHALL cerrarse al elegir una opción de navegación, al pulsar la tecla Escape, al usar su control de cierre, al pulsar fuera del cajón o al volver atrás en el navegador, sin cambiar de pantalla en este último caso; al cerrarse, el cursor SHALL volver al botón que lo abrió. Mientras esté abierto, el resto de la pantalla NO SHALL poder alcanzarse con el teclado ni desplazarse. Si quien usa el sistema pidió reducir el movimiento en su dispositivo, el cajón SHALL aparecer y ocultarse sin desplazamiento lateral brusco.
 
 #### Scenario: Abrir la navegación y cambiar de pantalla en celular
 - **WHEN** alguien en una pantalla de 390 px de ancho abre la navegación desde la barra superior y elige una opción
@@ -32,6 +32,14 @@ El cajón SHALL cerrarse al elegir una opción de navegación, al pulsar la tecl
 #### Scenario: Cerrar el cajón con Escape o tocando fuera
 - **WHEN** el cajón de navegación está abierto en pantalla de celular y la persona pulsa Escape
 - **THEN** el cajón se cierra y el cursor vuelve al botón de la barra superior que lo abrió
+
+#### Scenario: Volver atrás con el cajón abierto
+- **WHEN** el cajón de navegación está abierto en pantalla de celular y la persona vuelve atrás en el navegador
+- **THEN** el cajón se cierra y sigue en la misma pantalla
+
+#### Scenario: Teclado dentro del cajón
+- **WHEN** el cajón de navegación está abierto y la persona recorre los controles con el tabulador
+- **THEN** el cursor no llega a ningún control de la pantalla que queda detrás
 
 #### Scenario: Cuenta sin permiso en el cajón móvil
 - **WHEN** una cuenta que solo puede ver tickets abre el cajón de navegación en celular
@@ -57,3 +65,22 @@ En pantallas de 768 px de ancho o más, las listas SHALL seguir mostrándose en 
 #### Scenario: Pasar a pantalla ancha mantiene la tabla
 - **WHEN** la misma lista se abre en una pantalla de 1024 px de ancho
 - **THEN** los registros se muestran en filas y columnas de tabla
+
+### Requirement: El campo de fecha se usa completo con teclado y en celular
+El campo de fecha SHALL aceptar la fecha escrita en el formato del idioma activo y SHALL ofrecer un calendario que se puede recorrer, elegir y cerrar solo con el teclado, anuncia cada día con su fecha completa a un lector de pantalla y no se sale de la ventana en ningún ancho desde 320 px.
+
+Cuando la fecha escrita no exista o quede fuera del rango permitido, el sistema SHALL conservarla a la vista con el motivo en el idioma activo y NO SHALL usarla para filtrar.
+
+#### Scenario: Elegir un día con el teclado
+- **WHEN** alguien abre el calendario, se mueve con las flechas y pulsa Enter
+- **THEN** ese día queda elegido, el calendario se cierra y el cursor vuelve al botón que lo abrió
+
+#### Scenario: Calendario en cualquier ancho
+- **WHEN** se abre el calendario de cualquiera de los dos campos de la bitácora entre 320 y 1440 px de ancho
+- **THEN** se ve completo dentro de la ventana
+- **AND** en pantalla de celular cada día mide al menos 44 px de alto
+
+#### Scenario: Fecha que no existe o no cabe en el rango
+- **WHEN** alguien escribe 31/02/2026, o una fecha posterior al fin del rango, y sale del campo
+- **THEN** lo escrito sigue ahí con el motivo debajo
+- **AND** la lista no se filtra por esa fecha
