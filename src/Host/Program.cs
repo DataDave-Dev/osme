@@ -2,6 +2,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Extensions.Hosting.WindowsServices;
+using Microsoft.Extensions.Logging.Console;
+using Microsoft.Extensions.Logging.EventLog;
 using Npgsql;
 using Osme.Core.Access;
 using Osme.Core.Documents;
@@ -9,8 +12,27 @@ using Osme.Core.Packages;
 using Osme.Host;
 
 // Taken out before the configuration reads the arguments: it would take the one after it as its value.
-var resetSystemPassword = SystemAccount.IsResetAsked(args);
-var builder = WebApplication.CreateBuilder([.. args.Where(argument => argument != SystemAccount.ResetArgument)]);
+var (settingsFile, arguments) = SettingsFile.TakeFrom(args);
+var resetSystemPassword = SystemAccount.IsResetAsked(arguments);
+var onlyIssuesPassword = SystemAccount.IsIssueAsked(arguments);
+var isWindowsService = WindowsServiceHelpers.IsWindowsService();
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = [.. arguments.Where(argument => argument is not (SystemAccount.ResetArgument or SystemAccount.IssueArgument))],
+    // Windows starts its services in a folder of its own, not in the one of the program.
+    ContentRootPath = isWindowsService ? AppContext.BaseDirectory : null,
+});
+// The last one added wins: what the installation says is not changed by a variable of the machine.
+if (settingsFile is not null) builder.Configuration.AddJsonFile(Path.GetFullPath(settingsFile), optional: false);
+builder.Services.AddWindowsService(service => service.ServiceName = "OSME");
+// Run by hand, the server says the password of the system account on its console: the log of
+// Windows, which .NET also writes to, is read by people who do not run the server. The run that
+// only issues a password writes none to any log, so there it stays on record that one was asked for.
+if (OperatingSystem.IsWindows() && !isWindowsService && !onlyIssuesPassword)
+    builder.Logging.AddFilter<EventLogLoggerProvider>(null, LogLevel.None);
+// What this run says on its output is the password and nothing else.
+if (onlyIssuesPassword)
+    builder.Services.Configure<ConsoleLoggerOptions>(console => console.LogToStandardErrorThreshold = LogLevel.Trace);
 
 // Every interface, one port, and only over an encrypted connection: whoever types http:// does not connect.
 // The certificate is the installation's own; Kestrel asks for it on every connection, so a renewal needs no restart.
@@ -37,11 +59,21 @@ await CoreSchema.EnsureAsync(dataSource);
 // the temporary password of the system account, in the single line that hands it over.
 var accessLog = new AccessLog(app.Logger);
 
+if (onlyIssuesPassword)
+{
+    var password = await SystemAccount.EnsureAsync(
+        dataSource, app.Services.GetRequiredService<TimeProvider>(), accessLog, resetPassword: true, writesPassword: false);
+    // Disposed first: what the console still had to write is written before this ends.
+    await app.DisposeAsync();
+    Console.Out.WriteLine(password);
+    return;
+}
+
 // Every installation has the system account. Only an argument of this start gives it a new
 // password: a setting or a variable left in place would change it at every start.
 if (await SystemAccount.EnsureAsync(
         dataSource, app.Services.GetRequiredService<TimeProvider>(), accessLog,
-        resetPassword: resetSystemPassword) is { } issued)
+        resetPassword: resetSystemPassword, writesPassword: !isWindowsService) is { } issued)
     app.Services.GetService<SystemPasswordIssued>()?.Invoke(issued);
 
 var packagesPath = Path.GetFullPath(

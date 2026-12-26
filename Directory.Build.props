@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <!-- The version of OSME, and the only place it is written (decision 0047): the server and the installer take it from here. -->
+    <Version>0.1.0</Version>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

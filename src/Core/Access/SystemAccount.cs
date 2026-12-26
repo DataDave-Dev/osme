@@ -25,17 +25,30 @@ public static class SystemAccount
     public const string ResetArgument = "--reset-system-password";
 
     /// <summary>
+    /// With this the server only gives the system account a new temporary password, says it to
+    /// whoever ran it and ends: nothing is served, and another server may be running on the same
+    /// database (change 0-5-1, decisions 5 and 16).
+    /// </summary>
+    public const string IssueArgument = "--issue-system-password";
+
+    /// <summary>
     /// Whether the arguments of this start ask for the reset. The argument goes alone and exactly
     /// as written: one that only looks like it stops the start, so that whoever meant a reset
     /// does not get a server that started without doing it.
     /// </summary>
     /// <exception cref="ArgumentException">An argument begins like the reset one and is not it.</exception>
-    public static bool IsResetAsked(IReadOnlyCollection<string> arguments)
+    public static bool IsResetAsked(IReadOnlyCollection<string> arguments) => IsAsked(arguments, ResetArgument);
+
+    /// <summary>Whether this start is only to say a new temporary password; written as strictly as the reset.</summary>
+    /// <exception cref="ArgumentException">An argument begins like it and is not it.</exception>
+    public static bool IsIssueAsked(IReadOnlyCollection<string> arguments) => IsAsked(arguments, IssueArgument);
+
+    private static bool IsAsked(IReadOnlyCollection<string> arguments, string argument)
     {
-        if (arguments.FirstOrDefault(a => a != ResetArgument && a.StartsWith(ResetArgument, StringComparison.OrdinalIgnoreCase)) is { } almost)
+        if (arguments.FirstOrDefault(a => a != argument && a.StartsWith(argument, StringComparison.OrdinalIgnoreCase)) is { } almost)
             throw new ArgumentException(
-                $"'{almost}' is not an argument of the server. To give the system account a new temporary password, start it with exactly '{ResetArgument}', without a value.");
-        return arguments.Contains(ResetArgument);
+                $"'{almost}' is not an argument of the server. To give the system account a new temporary password, start it with exactly '{argument}', without a value.");
+        return arguments.Contains(argument);
     }
 
     public const int PasswordGroups = 4;
@@ -65,12 +78,14 @@ public static class SystemAccount
     /// Runs at every start, after <see cref="CoreSchema.EnsureAsync"/>. Creates the system account
     /// when it is missing; with <paramref name="resetPassword"/> gives the existing one a new
     /// temporary password, ends its sessions and lifts its lock. Returns the password it issued,
-    /// or null. The log gets it in one line, once; the database only keeps its hash.
+    /// or null. The log gets it in one line, once; the database only keeps its hash. Without
+    /// <paramref name="writesPassword"/> the log says how to ask for one instead: the one of
+    /// Windows is read by people who do not run the server (change 0-5-1, decision 6).
     /// </summary>
     /// <exception cref="InvalidOperationException">An account of a person has the reserved username: the server must not start.</exception>
     public static async Task<string?> EnsureAsync(
         NpgsqlDataSource dataSource, TimeProvider clock, AccessLog? log = null, bool resetPassword = false,
-        CancellationToken cancel = default)
+        bool writesPassword = true, CancellationToken cancel = default)
     {
         string? password = null;
         var created = false;
@@ -165,6 +180,13 @@ public static class SystemAccount
         // Written once the account holds it: a password in the log that opens nothing would only confuse.
         if (created) log?.Info("system account {Username} created with the administrator role", Username);
         else log?.Warn("password of the system account {Username} reset from the server; its sessions were closed", Username);
+        if (!writesPassword)
+        {
+            log?.Critical(
+                "the temporary password of the system account {Username} is not written here; the server run with {Argument} gives a new one to whoever runs it",
+                Username, IssueArgument);
+            return password;
+        }
         // The only line that ever carries a password: it is temporary, and whoever reads it has the server.
         // At the highest level: a log turned down to errors must not leave the installation without it.
         log?.Critical(

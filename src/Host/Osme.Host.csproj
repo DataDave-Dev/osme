@@ -6,6 +6,9 @@
     <ProjectReference Include="../Core/Osme.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.13" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The logo of OSME for a dark background, as an image a spreadsheet can carry: what the core exports is headed by it. -->
     <EmbeddedResource Include="../../brand/osme/osme-logo-dark.png" LogicalName="osme-logo-dark.png" />
   </ItemGroup>
