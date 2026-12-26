@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { test as base, expect, type Locator, type Page } from '@playwright/test'
+import { type BrowserContext, test as base, expect, type Locator, type Page } from '@playwright/test'
 
 // The installation the browser tests build on the empty database. Values of the tests only.
 export const company = 'Acme'
@@ -61,7 +61,8 @@ export async function raiseTicket(page: Page, title: string, description: string
   // Saving opens the detail of the ticket just raised (change 0-3-3).
   await expect(page.locator('dl.record')).toContainText(title)
   await page.getByRole('link', { name: 'Volver a la lista' }).click()
-  await expect(page.getByRole('row').nth(1)).toContainText(title)
+  // Not by its place among the rows: on a phone the one of the headings is not there.
+  await expect(page.locator('tbody tr').first()).toContainText(title)
 }
 
 /** Changes the temporary password an account signed in with, which is the only thing it can do. */
@@ -73,10 +74,39 @@ export async function changeTemporaryPassword(page: Page, temporary: string, pas
 }
 
 /**
+ * The page does not scroll sideways, nothing to be used falls outside of it and, on a phone, every
+ * control is tall enough for a finger. From 768 px on, a wide table may scroll inside its card, and
+ * what is in it is reached that way; a menu that floats over it is not. The links inside a text, the
+ * title of a card and the breadcrumbs are text, not controls.
+ */
+export async function expectFits(page: Page, where: string) {
+  // As text: these files are checked without the types of the browser.
+  const wrong = () => page.evaluate<string[]>(`(async () => {
+    // What is still coming in is neither where nor as visible as it will be: wait for it to arrive.
+    await Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations !== Infinity).map((one) => one.finished.catch(() => {})))
+    const wide = document.documentElement.scrollWidth
+    const found = wide > innerWidth ? ['the page is ' + wide + ' px wide in ' + innerWidth] : []
+    const controls = 'button, a.button, #sidebar a, [role="menuitem"], select, textarea, label.choice, input:not([type="checkbox"], [type="radio"], [type="file"])'
+    for (const control of document.querySelectorAll(controls)) {
+      const box = control.getBoundingClientRect()
+      if (box.width <= 1 || box.height <= 1 || !control.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const name = control.tagName.toLowerCase() + ' "' + (control.getAttribute('aria-label') || control.id || control.textContent).trim() + '"'
+      const card = innerWidth >= 768 && !control.closest('.menu') && control.closest('.table-scroll')
+      const scrolls = card && card.scrollWidth > card.clientWidth && card.getBoundingClientRect().right <= innerWidth
+      if (!scrolls && (box.left < -0.5 || box.right > innerWidth + 0.5)) found.push(name + ' goes from ' + Math.round(box.left) + ' to ' + Math.round(box.right))
+      if (innerWidth < 768 && box.height < 43.5) found.push(name + ' is ' + Math.round(box.height) + ' px tall')
+    }
+    return found
+  })()`)
+  // Soft: one run says everything that does not fit, and not only the first of it.
+  await expect.configure({ soft: true }).poll(wrong, { message: where }).toEqual([])
+}
+
+/**
  * The test of every browser file: it fails when the browser says the content policy of the server
  * stopped something. What the policy stops is never asked for, so nothing else would notice.
  */
-export const test = base.extend({
+export const test = base.extend<object, { administratorState: Awaited<ReturnType<BrowserContext['storageState']>> }>({
   page: async ({ page }, run) => {
     const stopped: string[] = []
     page.on('console', (said) => {
@@ -86,4 +116,18 @@ export const test = base.extend({
     await run(page)
     expect(stopped).toEqual([])
   },
+  // The administrator access.spec.ts leaves after the initial setup, signed in once for every file
+  // that starts from it: the server lets ten sign-ins a minute through from one address, and these
+  // files together are at that.
+  administratorState: [
+    async ({ browser }, provide, info) => {
+      const { baseURL, locale } = info.project.use
+      const context = await browser.newContext({ baseURL, locale, ignoreHTTPSErrors: true })
+      await signIn(await context.newPage(), administrator.username, administrator.password)
+      const state = await context.storageState()
+      await context.close()
+      await provide(state)
+    },
+    { scope: 'worker' },
+  ],
 })

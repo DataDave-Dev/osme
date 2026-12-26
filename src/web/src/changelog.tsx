@@ -98,9 +98,9 @@ export function ChangeLogScreen() {
                         <td>
                           <time dateTime={entry.occurredAt}>{formatDateTime(entry.occurredAt)}</time>
                         </td>
-                        <td>{entry.by ?? t('nothing')}</td>
-                        <td>{entry.document.label}</td>
-                        <td>
+                        <td data-label={t('log.account')}>{entry.by ?? t('nothing')}</td>
+                        <td data-label={t('log.document')}>{entry.document.label}</td>
+                        <td data-label={t('log.record')}>
                           {/* The identifier is long and starts with the time it was made: its end tells records apart, and the link leads to it. */}
                           <a
                             className="record-id"
@@ -111,8 +111,8 @@ export function ChangeLogScreen() {
                             {entry.recordId.slice(-8)}
                           </a>
                         </td>
-                        <td>{t(`history.${entry.action}`)}</td>
-                        <td className="log-changes">
+                        <td data-label={t('log.action')}>{t(`history.${entry.action}`)}</td>
+                        <td className="log-changes" data-label={t('log.changes')}>
                           {entry.changes.map((change) => (
                             <span key={change.field}>{changeText(change, entry.action)}</span>
                           ))}

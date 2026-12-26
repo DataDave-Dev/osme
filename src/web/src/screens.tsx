@@ -83,7 +83,7 @@ export function ListScreen({ documentKey, canCreate = true }: DocumentScreenProp
                     {records.map((record) => (
                       <tr key={record.id}>
                         {columns.map((field, index) => (
-                          <td key={field.name}>
+                          <td key={field.name} data-label={index > 0 ? field.label : undefined}>
                             {index === 0 ? (
                               <a href={recordPath(documentKey, record.id)}>
                                 <FieldValue field={field} value={record[field.name]} />

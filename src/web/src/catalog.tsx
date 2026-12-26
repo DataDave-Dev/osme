@@ -114,7 +114,7 @@ export function CatalogTable({ document, stored, onReload }: CatalogTableProps) 
             {values.map((value, index) => (
               <tr key={value.id}>
                 {columns.map((field, column) => (
-                  <td key={field.name}>
+                  <td key={field.name} data-label={column > 0 ? field.label : undefined}>
                     {column === 0 ? (
                       <span className="catalog-name">
                         <a href={recordPath(document.key, value.id)}>
@@ -128,7 +128,7 @@ export function CatalogTable({ document, stored, onReload }: CatalogTableProps) 
                   </td>
                 ))}
                 {canMove && (
-                  <td>
+                  <td className="order" data-label={t('order')}>
                     <span className="action-group">
                       {index > 0 && (
                         <button

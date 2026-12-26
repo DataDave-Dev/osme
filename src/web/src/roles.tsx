@@ -64,8 +64,8 @@ export function RolesScreen() {
                     <td>
                       <a href={rolePath(role.id)}>{named('role', role.name)}</a>
                     </td>
-                    <td>{t(originOf(role))}</td>
-                    <td>
+                    <td data-label={t('origin')}>{t(originOf(role))}</td>
+                    <td data-label={t('state')}>
                       {role.isActive ? (
                         <Tag tone="success" icon={<CircleCheck aria-hidden="true" size={14} />}>
                           {t('roleState.active')}
@@ -74,7 +74,9 @@ export function RolesScreen() {
                         <Tag icon={<CircleOff aria-hidden="true" size={14} />}>{t('roleState.inactive')}</Tag>
                       )}
                     </td>
-                    <td className="muted">{summaryOf(role, catalog)}</td>
+                    <td className="muted" data-label={t('grants')}>
+                      {summaryOf(role, catalog)}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -48,6 +48,9 @@ function refusalOf(error: unknown): { problem: string; fields: FieldError[] } {
   return { problem: t(sentence ?? (fields.length > 0 ? 'saveRejected' : 'saveFailed')), fields }
 }
 
+/** What `.menu` measures in styles.css: its place is worked out before it is drawn. */
+const MENU_WIDTH = 220
+
 /**
  * A button that opens a short list of actions. The list is placed against the window, not the
  * table, so a table that scrolls does not cut it.
@@ -83,7 +86,8 @@ function MoreMenu({ label, children }: { label: string; children: (close: () => 
   function toggle() {
     if (place) return close()
     const rect = button.current!.getBoundingClientRect()
-    const right = Math.max(8, window.innerWidth - rect.right)
+    // Against the button by its right side, and never past either side of the window: on a phone the button is at the left.
+    const right = Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - MENU_WIDTH - 8))
     // Near the bottom of the window the list opens upwards.
     setPlace(window.innerHeight - rect.bottom < 200 ? { right, bottom: window.innerHeight - rect.top + 4 } : { right, top: rect.bottom + 4 })
   }
@@ -171,12 +175,12 @@ function UsersTable({ initial }: { initial: UserAccount[] }) {
                 <td>
                   <a href={userPath(user.id)}>{user.username}</a>
                 </td>
-                <td>{nameOf(user)}</td>
-                <td>{user.roles.length > 0 ? roleNames(user.roles) : <span className="muted">{t('withoutRoles')}</span>}</td>
-                <td>
+                <td data-label={t('personName')}>{nameOf(user)}</td>
+                <td data-label={t('userRoles')}>{user.roles.length > 0 ? roleNames(user.roles) : <span className="muted">{t('withoutRoles')}</span>}</td>
+                <td data-label={t('state')}>
                   <StateTag user={user} />
                 </td>
-                <td className="actions">
+                <td className="actions" data-label={t('actions')}>
                   {user.id === me.account.id ? (
                     <span className="muted">{t('yourAccount')}</span>
                   ) : user.isSystem ? (
