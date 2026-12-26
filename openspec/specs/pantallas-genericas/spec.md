@@ -273,7 +273,7 @@ El sistema SHALL mostrar el valor de un campo de opciones como una etiqueta del 
 
 ### Requirement: La cuenta se maneja desde un menú en la barra superior
 
-El sistema SHALL mostrar en la barra superior un botón de la cuenta (con sus iniciales y, cuando el ancho de pantalla lo permite, su nombre) que abre un menú con el nombre completo, el usuario, la elección de idioma entre español e inglés, la opción de cambiar la contraseña y la de salir. El menú SHALL estar cerrado al llegar, SHALL cerrarse con Escape devolviendo el cursor al botón, y SHALL cerrarse al hacer clic fuera de él.
+El sistema SHALL mostrar en la barra superior un botón de la cuenta (con sus iniciales y, cuando el ancho de pantalla lo permite, su nombre) que abre un menú con el nombre completo, el usuario, la elección de idioma entre español e inglés, la opción de cambiar la contraseña y la de salir. El menú SHALL estar cerrado al llegar, SHALL cerrarse con Escape devolviendo el cursor al botón, SHALL cerrarse al hacer clic fuera de él, y SHALL cerrarse cuando el cursor pasa con el teclado a otro control de la página, dejándolo ahí.
 
 #### Scenario: Abrir el menú de cuenta
 - **WHEN** una persona pulsa el botón de su cuenta en la barra superior
@@ -286,6 +286,11 @@ El sistema SHALL mostrar en la barra superior un botón de la cuenta (con sus in
 #### Scenario: Cerrar con Escape
 - **WHEN** el menú está abierto y la persona pulsa Escape
 - **THEN** el menú se cierra y el cursor vuelve al botón de la cuenta
+
+#### Scenario: Cerrar al salir con Tab
+- **WHEN** el menú está abierto y la persona sale de él con Tab o con Mayús+Tab
+- **THEN** el menú se cierra
+- **AND** el cursor queda en el control que seguía, no en el botón de la cuenta
 
 #### Scenario: Cerrar al hacer clic fuera
 - **WHEN** el menú está abierto y la persona hace clic en otra parte de la pantalla
@@ -775,3 +780,52 @@ En la lista y el detalle de un catálogo que declara tono, cada valor SHALL most
 - **WHEN** se muestra un registro cuyo valor de catálogo está desactivado
 - **THEN** se ve el nombre del valor con su tono, como antes de desactivarlo
 
+### Requirement: Ninguna petición espera sin fin
+
+La interfaz SHALL dejar de esperar la respuesta del servidor a los 30 segundos, o a los 5 minutos cuando sube un archivo. Al dejar de esperar SHALL conservar lo escrito y SHALL permitir intentarlo de nuevo.
+
+Cuando lo que se cortó es un guardado, la interfaz NO SHALL afirmar que no se guardó: SHALL decir que el servidor tardó demasiado, que puede que sí se haya guardado y que se revise antes de volver a intentarlo. Al cargar una pantalla y al entrar SHALL decir que no se pudo hablar con el servidor.
+
+#### Scenario: Un guardado sin respuesta
+- **WHEN** se guarda un formulario y el servidor no contesta en 30 segundos
+- **THEN** la pantalla dice "El servidor tardó demasiado en responder. Puede que sí se haya guardado: revísalo antes de volver a intentarlo.", en el idioma activo
+- **AND** lo escrito sigue ahí y se puede volver a enviar
+
+#### Scenario: Una pantalla sin respuesta
+- **WHEN** se abre una pantalla y el servidor no contesta en 30 segundos
+- **THEN** la pantalla dice que no se pudo hablar con el servidor y ofrece reintentar
+
+#### Scenario: Una entrada sin respuesta
+- **WHEN** una persona envía la entrada y el servidor no contesta en 30 segundos
+- **THEN** la entrada dice que no se pudo hablar con el servidor, sin hablar de guardar
+- **AND** el usuario y la contraseña escritos siguen ahí
+
+#### Scenario: Un comentario sin respuesta
+- **WHEN** se publica un comentario y el servidor no contesta en 30 segundos
+- **THEN** la caja dice que puede que sí se haya guardado y conserva lo escrito
+
+#### Scenario: Un archivo que tarda en subir
+- **WHEN** la subida de un archivo lleva más de 30 segundos y menos de 5 minutos
+- **THEN** la interfaz la sigue esperando
+
+### Requirement: Enviar no quita el cursor
+
+Mientras viaja un envío, el control desde el que se hizo SHALL conservar el cursor, SHALL decir a un lector de pantalla que no está disponible y NO SHALL enviar otra vez. Si el servidor rechaza el envío sin señalar un campo, el cursor SHALL seguir en ese control o, si era una opción de un menú, en el botón que lo abre.
+
+Mantener Enter oprimido en un formulario SHALL enviarlo una sola vez.
+
+#### Scenario: Enter mantenido
+- **WHEN** una persona deja oprimido Enter en la entrada con una contraseña equivocada
+- **THEN** la entrada se envía una sola vez
+
+#### Scenario: Una acción de la lista de usuarios
+- **WHEN** se confirma desactivar una cuenta, o se elige desbloquearla o reactivarla en su menú, y el servidor lo rechaza
+- **THEN** la pantalla dice el motivo y el cursor queda en la confirmación, o en el botón que abre el menú
+
+#### Scenario: Un rechazo que no señala ningún campo
+- **WHEN** una persona envía la entrada con Enter desde el botón o desde la casilla de recordar el usuario, y el servidor la rechaza
+- **THEN** la pantalla dice el motivo y el cursor sigue en el control desde el que se envió
+
+#### Scenario: Una pantalla con sesión
+- **WHEN** se guardan los ajustes de acceso desde el teclado y el servidor los rechaza
+- **THEN** la pantalla dice el motivo y el cursor sigue en el botón de guardar

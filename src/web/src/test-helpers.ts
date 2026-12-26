@@ -79,7 +79,9 @@ export function serve(routes: Record<string, Answer>) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const answer = routes[`${init?.method ?? 'GET'} ${url}`]
     if (answer === undefined) throw new TypeError(`No route for ${url}`)
-    const body = await (typeof answer === 'function' ? answer() : answer)
+    // Cut short by the limit of the request, it fails as the browser would.
+    const cut = new Promise<never>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
+    const body = await Promise.race([typeof answer === 'function' ? answer() : answer, cut])
     return { json: async () => body } as Response
   })
   vi.stubGlobal('fetch', fetchMock)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { type Browser, expect, type Page } from '@playwright/test'
-import { administrator, changeTemporaryPassword, expectFits, raiseTicket, sentToServer, signIn, technician, test } from './support.ts'
+import { administrator, changeTemporaryPassword, expectFits, raiseTicket, requester, sentToServer, signIn, technician, test } from './support.ts'
 
 const me = `${administrator.givenName} ${administrator.firstSurname}`
 const phones = [
@@ -180,6 +180,38 @@ test.describe('with a session', () => {
     await page.getByRole('button', { name: me }).click()
     await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'Español' }).click()
     await expect(page.getByRole('heading', { name: 'Bitácora' })).toBeVisible()
+  })
+
+  test('with the keyboard alone, a menu closes when it is left and a refused save keeps the cursor', async ({ page }) => {
+    const sections = page.getByRole('navigation', { name: 'Secciones' })
+    await page.getByRole('button', { name: me }).click()
+    await expect(page.getByRole('menu', { name: 'Cuenta' })).toBeVisible()
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByRole('menu', { name: 'Cuenta' })).toBeHidden()
+    await expect(page.getByRole('searchbox', { name: 'Buscar opción' })).toBeFocused()
+
+    await sections.getByRole('link', { name: 'Usuarios' }).click()
+    const more = page.getByRole('button', { name: `Más acciones de ${requester.name}` })
+    await more.click()
+    const deactivate = page.getByRole('button', { name: 'Desactivar cuenta' })
+    await deactivate.focus()
+    await page.keyboard.press('Tab')
+    await expect(deactivate).toBeHidden()
+    await expect(more).not.toBeFocused()
+    expect(await page.evaluate<boolean>('document.activeElement !== document.body')).toBe(true)
+
+    // Answered here, so that no setting changes for the tests that follow.
+    await page.route('**/api/settings/access', async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      await route.fulfill({ status: 500, json: { ok: false, data: null, error: { code: 'internal', fields: [] } } })
+    })
+    await sections.getByRole('link', { name: 'Ajustes de acceso' }).click()
+    const save = page.getByRole('button', { name: 'Guardar' })
+    await save.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('alert')).toHaveText('No se pudo guardar. Inténtalo de nuevo.')
+    await expect(save).toBeFocused()
   })
 
   test('on a phone the navigation is a drawer that searches, closes and gives the cursor back', async ({ page }) => {

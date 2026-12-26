@@ -311,11 +311,19 @@ export class ApiFailure extends Error {
   }
 }
 
-/** What to say of a save that did not happen and points at no field: a permission that is not there, or that it failed. */
-export const notSaved = (error: unknown): 'forbidden' | 'saveFailed' =>
-  error instanceof ApiFailure && error.code === 'forbidden' ? 'forbidden' : 'saveFailed'
-
 export const UNREACHABLE = 'unreachable'
+/** A change the server never answered: nobody here knows whether it was saved. */
+export const TIMED_OUT = 'timed_out'
+
+/** How long an answer is waited for, in milliseconds; a file takes its time to go up (decided in issue #32). */
+const ANSWER_LIMIT = 30_000
+const UPLOAD_LIMIT = 300_000
+
+/** What to say of a save that points at no field: a permission that is not there, an answer that never came, or that it failed. */
+export function notSaved(error: unknown): 'forbidden' | 'saveTimedOut' | 'saveFailed' {
+  const code = error instanceof ApiFailure ? error.code : undefined
+  return code === 'forbidden' ? 'forbidden' : code === TIMED_OUT ? 'saveTimedOut' : 'saveFailed'
+}
 
 /** Fired when the server says the session is gone, or that something else must happen before anything. */
 export const SESSION_LOST = 'osme:session-lost'
@@ -328,13 +336,16 @@ export const changesSoFar = () => answeredChanges
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   let body: { ok?: unknown; data?: unknown; error?: { code?: unknown; fields?: unknown } | null } | null
+  const limit = AbortSignal.timeout(init?.body instanceof FormData ? UPLOAD_LIMIT : ANSWER_LIMIT)
   try {
     const headers = new Headers(init?.headers)
     if (!headers.has('Accept-Language')) headers.set('Accept-Language', getLanguage())
-    const response = await fetch(url, { ...init, headers })
+    const response = await fetch(url, { ...init, headers, signal: limit })
     body = await response.json()
   } catch {
-    throw new ApiFailure(UNREACHABLE)
+    // Reading or removing again does no harm; saving again could do it twice, so that is told apart.
+    const maySave = init?.method === 'POST' || init?.method === 'PATCH'
+    throw new ApiFailure(limit.aborted && maySave ? TIMED_OUT : UNREACHABLE)
   } finally {
     if (init?.method) answeredChanges += 1
   }

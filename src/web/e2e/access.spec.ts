@@ -232,6 +232,40 @@ test('the entrance remembers the username only when asked, and never the passwor
   expect(await remembered()).toBeNull()
 })
 
+test('a refused sign-in leaves the cursor on the control it was sent from', async ({ page }) => {
+  // Answered here and not by the server: a wrong password would count for its brake.
+  let refused = 0
+  await page.route('**/api/session', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    refused += 1
+    await route.fulfill({ status: 401, json: { ok: false, data: null, error: { code: 'invalid_credentials', fields: [] } } })
+  })
+  await page.goto('/')
+  await page.getByLabel('Usuario', { exact: true }).fill(administrator.username)
+  await page.getByLabel('Contraseña', { exact: true }).fill('No-es-esta-1!')
+
+  for (const [index, control] of [page.getByRole('button', { name: 'Entrar' }), page.getByLabel('Recordar mi usuario')].entries()) {
+    await control.focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => refused).toBe(index + 1)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(control).toBeFocused()
+  }
+
+  // Held down, Enter sends once: five refusals would lock the account.
+  await page.getByRole('button', { name: 'Entrar' }).focus()
+  await page.keyboard.down('Enter')
+  await expect.poll(() => refused).toBe(3)
+  await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible()
+  for (let press = 0; press < 5; press++) {
+    await page.keyboard.down('Enter')
+    await page.waitForTimeout(150)
+  }
+  await page.keyboard.up('Enter')
+  expect(refused).toBe(3)
+})
+
 test('the application asks nothing of any server but its own', async ({ page, baseURL, administratorState }) => {
   const asked: string[] = []
   page.on('request', (request) => asked.push(request.url()))

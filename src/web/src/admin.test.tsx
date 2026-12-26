@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 import App from './App'
@@ -109,6 +109,67 @@ test('each row offers to edit and a menu with what fits its state; the own accou
   expect(document.querySelector('.menu')).toBeNull()
 
   expect(items(await menuOf('Old One'))).toEqual(['Poner contraseña temporal', 'Reactivar cuenta'])
+})
+
+test('the menu of a row closes when the cursor leaves it with the tab key, and the cursor goes to the next row', async () => {
+  open('#/users', { 'GET /api/users': ok([me, user(), locked]) })
+  await screen.findAllByRole('row')
+
+  const menu = await menuOf('Rosa Soto')
+  await userEvent.tab()
+  await userEvent.tab()
+  expect(menu.getByRole('button', { name: 'Desactivar cuenta' })).toHaveFocus()
+  await userEvent.tab()
+
+  expect(document.querySelector('.menu')).toBeNull()
+  expect(within(rowOf('jdiaz')).getByRole('link', { name: 'jdiaz' })).toHaveFocus()
+})
+
+test('the menu of the last row, with nothing after it, closes as soon as the cursor is back on the page', async () => {
+  open('#/users', { 'GET /api/users': ok([me, user()]) })
+  await screen.findAllByRole('row')
+
+  await menuOf('Rosa Soto')
+  // Out to the bar of the browser: the page is only told that the cursor is nowhere in it.
+  act(() => (document.activeElement as HTMLElement).blur())
+  act(() => screen.getByRole('searchbox').focus())
+
+  expect(document.querySelector('.menu')).toBeNull()
+})
+
+test('an action of the list the server refuses keeps the cursor: on its confirmation, or on the menu it was chosen from', async () => {
+  open('#/users', { 'GET /api/users': ok([me, user(), locked]), 'PATCH /api/users/u1': rejected('internal'), 'PATCH /api/users/u2': rejected('internal') })
+  await screen.findAllByRole('row')
+
+  await userEvent.click((await menuOf('Rosa Soto')).getByRole('button', { name: 'Desactivar cuenta' }))
+  const confirm = screen.getByRole('button', { name: 'Sí, desactivar' })
+  confirm.focus()
+  await userEvent.keyboard('{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar')
+  expect(confirm).toHaveFocus()
+
+  ;(await menuOf('Juan Díaz')).getByRole('button', { name: 'Desbloquear' }).focus()
+  await userEvent.keyboard('{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar')
+  expect(screen.getByRole('button', { name: 'Más acciones de Juan Díaz' })).toHaveFocus()
+})
+
+test('while an account is being created the steps do not move on', async () => {
+  const fetchMock = open('#/users/new', { 'GET /api/users/roles': ok(assignable), 'POST /api/users': () => new Promise(() => {}) })
+  await userEvent.type(await screen.findByLabelText(/^Nombre/), 'Rosa')
+  await userEvent.type(screen.getByLabelText(/Apellido paterno/), 'Soto')
+  await userEvent.type(screen.getByLabelText(/^Usuario/), 'rsoto')
+  await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  await userEvent.type(screen.getByLabelText(/Contraseña temporal/), 'Temporal-1234')
+  await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  readTheReview()
+  await userEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }))
+  expect(sent(fetchMock, 'POST', '/api/users')).toHaveLength(1)
+
+  await userEvent.click(screen.getByRole('button', { name: 'Anterior' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }))
+  expect(screen.getByText('Paso 3 de 4')).toBeInTheDocument()
 })
 
 test('unlocking from the list takes one click and the row shows it', async () => {

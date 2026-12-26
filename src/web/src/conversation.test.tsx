@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import App from './App'
 import type { DocumentDescription, DocumentRecord, FieldDescription, SignedIn } from './api'
 import { account, grants, ok, rejected, sampleModule, serve } from './test-helpers'
@@ -193,6 +193,18 @@ test('a comment that could not be published says so and can be sent again', asyn
 
   await waitFor(async () => expect(await box()).toHaveAccessibleDescription('No se pudo publicar. Inténtalo de nuevo.'))
   expect(screen.getByRole('button', { name: 'Comentar' })).not.toHaveAttribute('aria-disabled')
+})
+
+test('a comment the server never answered may have been published: it says so, and what was written stays', async () => {
+  const limit = new AbortController()
+  open({ [COMMENT]: () => new Promise(() => {}) })
+  await userEvent.type(await box(), 'Hello')
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+  await userEvent.click(screen.getByRole('button', { name: 'Comentar' }))
+  limit.abort(new DOMException('The operation timed out.', 'TimeoutError'))
+
+  await waitFor(async () => expect(await box()).toHaveAccessibleDescription(/^El servidor tardó demasiado en responder\. Puede que sí se haya guardado/))
+  expect(await box()).toHaveValue('Hello')
 })
 
 test('commenting twice in a row publishes a single comment', async () => {

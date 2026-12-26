@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { Download, Paperclip, X } from 'lucide-react'
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from 'react'
-import { api, ApiFailure, type Attachment, type DocumentDescription } from './api'
+import { api, ApiFailure, type Attachment, type DocumentDescription, TIMED_OUT } from './api'
 import { FieldLabel } from './forms'
 import { type MessageKey, nameOf, type Reason, t, wordsOf } from './messages'
 import { formatDateTime, formatSize } from './records'
@@ -41,6 +41,8 @@ function reasonOf(error: unknown, where: 'record' | 'comment', otherwise: Messag
       return 'finalState'
     case 'forbidden':
       return 'forbidden'
+    case TIMED_OUT:
+      return 'saveTimedOut'
     default:
       return otherwise
   }

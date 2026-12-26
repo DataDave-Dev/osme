@@ -136,6 +136,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
 
   /** A state that requires a field still empty asks for it first; any other transition goes straight. */
   function move(transition: TransitionDescription) {
+    if (sending) return
     const missing = document.fields.filter(
       (field) => field.requiredIn?.includes(transition.to) && isBlank(record[field.name]) && hasControl({ ...field, readOnly: false }),
     )
@@ -178,7 +179,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
                 {accountFields.length > 1 ? `${t('assign')}: ${field.label}` : t('assign')}
               </button>
               {assigned(field) !== me && (
-                <button type="button" disabled={sending} onClick={() => void direct({ [field.name]: me })}>
+                <button type="button" aria-disabled={sending || undefined} onClick={() => void direct({ [field.name]: me })}>
                   {accountFields.length > 1 ? `${t('take')}: ${field.label}` : t('take')}
                 </button>
               )}
@@ -191,7 +192,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
               key={transition.to}
               type="button"
               className={index === all.length - 1 ? 'primary' : undefined}
-              disabled={sending}
+              aria-disabled={sending || undefined}
               onClick={() => move(transition)}
             >
               {transition.label}
@@ -325,6 +326,7 @@ function TransitionForm({ asking, record, sending, onSend, onCancel }: Transitio
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (sending) return
     if (holdBack(form.current, fields.map((field) => field.name), values, { setErrors, setProblem })) return
     setErrors([])
     setProblem('')
@@ -362,7 +364,7 @@ function TransitionForm({ asking, record, sending, onSend, onCancel }: Transitio
         )
       })}
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={sending}>
+        <button type="submit" className="primary" aria-disabled={sending || undefined}>
           {asking.transition.label}
         </button>
         <button type="button" onClick={onCancel}>
@@ -434,7 +436,7 @@ function AssignForm({ documentKey, field, current, sending, onSend, onCancel }: 
             )}
           </div>
           <div className="form-actions">
-            <button type="submit" className="primary" disabled={sending}>
+            <button type="submit" className="primary" aria-disabled={sending || undefined}>
               {t('assign')}
             </button>
             <button type="button" onClick={onCancel}>

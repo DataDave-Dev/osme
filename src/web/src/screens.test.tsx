@@ -167,7 +167,7 @@ test('a rejected record marks the field with the reason and keeps what was typed
   expect(screen.getByLabelText(/Kind/)).toHaveAccessibleDescription('Elige una de estas: First kind, Second kind.')
   expect(screen.getByLabelText('Notes')).toHaveValue('Do not lose me')
   expect(screen.getByLabelText('Notes')).not.toBeInvalid()
-  expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Guardar' })).not.toHaveAttribute('aria-disabled')
   expect(window.location.hash).toBe('#/sample.request/new')
 })
 
@@ -185,7 +185,7 @@ test('a record without something required is not sent: the field says so, takes 
   expect(subject).toHaveFocus()
   expect(screen.getByRole('alert')).toHaveTextContent('Hay datos por corregir.')
   expect(screen.getByLabelText('Notes')).toHaveValue('Do not lose me')
-  expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Guardar' })).not.toHaveAttribute('aria-disabled')
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0)
 
   await userEvent.type(subject, 'Now yes')
@@ -238,7 +238,7 @@ test('saving twice in a row creates a single record', async () => {
   await userEvent.dblClick(screen.getByRole('button', { name: 'Guardar' }))
   await userEvent.keyboard('{Enter}')
 
-  expect(screen.getByRole('button', { name: 'Guardando…' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Guardando…' })).toHaveAttribute('aria-disabled', 'true')
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
 
   finish(ok(record('1', 'Once')))
@@ -254,7 +254,7 @@ test('when saving fails without a reason the form says so and can be sent again'
 
   expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar')
   expect(screen.getByLabelText(/Subject/)).toHaveValue('Kept')
-  expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Guardar' })).not.toHaveAttribute('aria-disabled')
 })
 
 test('a record opens with all its fields, and one that does not exist says so', async () => {

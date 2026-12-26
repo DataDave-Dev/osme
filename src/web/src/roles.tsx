@@ -203,6 +203,7 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
         noValidate
         onSubmit={(event) => {
           event.preventDefault()
+          if (sending) return
           if (!holdBack(event.currentTarget, ['name'], { name }, { setErrors, setProblem })) void save()
         }}
       >
@@ -299,7 +300,7 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
         </section>
 
         <div className="form-actions">
-          <button type="submit" className="primary" disabled={sending}>
+          <button type="submit" className="primary" aria-disabled={sending || undefined}>
             {t(sending ? 'saving' : 'save')}
           </button>
           <a className="button plain" href={ROLES_PATH}>
@@ -318,7 +319,7 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
               </div>
               {asking ? (
                 <div className="form-actions">
-                  <button type="button" className="danger" disabled={sending} onClick={() => void send(() => api.updateRole(role.id, { is_active: false }))}>
+                  <button type="button" className="danger" aria-disabled={sending || undefined} onClick={() => void send(() => api.updateRole(role.id, { is_active: false }))}>
                     {t('confirm')}
                   </button>
                   <button type="button" className="plain" onClick={() => setAsking(false)}>
@@ -337,7 +338,7 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
                 <strong>{t('reactivateRole')}</strong>
                 <p className="hint">{t('reactivateRoleEffect')}</p>
               </div>
-              <button type="button" disabled={sending} onClick={() => void send(() => api.updateRole(role.id, { is_active: true }))}>
+              <button type="button" aria-disabled={sending || undefined} onClick={() => void send(() => api.updateRole(role.id, { is_active: true }))}>
                 {t('reactivateRole')}
               </button>
             </div>

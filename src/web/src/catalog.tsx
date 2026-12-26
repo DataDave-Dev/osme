@@ -187,17 +187,17 @@ export function CatalogActions({ value, disabled, onAct }: CatalogActionsProps) 
   const act = (action: CatalogAction) => onAct(action, DONE[action])
   if (value.is_active === false)
     return (
-      <button type="button" disabled={disabled} onClick={() => act('activate')}>
+      <button type="button" aria-disabled={disabled || undefined} onClick={() => act('activate')}>
         {t('reactivateValue')}
       </button>
     )
   if (value.is_default === true) return null
   return (
     <span className="action-group">
-      <button type="button" disabled={disabled} onClick={() => act('deactivate')}>
+      <button type="button" aria-disabled={disabled || undefined} onClick={() => act('deactivate')}>
         {t('deactivateValue')}
       </button>
-      <button type="button" disabled={disabled} onClick={() => act('make-default')}>
+      <button type="button" aria-disabled={disabled || undefined} onClick={() => act('make-default')}>
         {t('makeDefault')}
       </button>
     </span>

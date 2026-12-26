@@ -19,6 +19,7 @@ export const es = {
   backToList: 'Volver a la lista',
   noOption: 'Sin elegir',
   saveFailed: 'No se pudo guardar. Inténtalo de nuevo.',
+  saveTimedOut: 'El servidor tardó demasiado en responder. Puede que sí se haya guardado: revísalo antes de volver a intentarlo.',
   saveRejected: 'Hay datos por corregir.',
   open: 'Abrir',
   yes: 'Sí',

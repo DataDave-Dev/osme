@@ -275,7 +275,7 @@ function DocumentForm({ document, record: latest, onReload }: DocumentFormProps)
           {isLoading && isWaited ? t('valuesLoading') : ''}
         </p>
         <div className="form-actions">
-          <button type="submit" className="primary" disabled={saving} aria-disabled={isLoading || undefined}>
+          <button type="submit" className="primary" aria-disabled={saving || isLoading || undefined}>
             {t(saving ? 'saving' : 'save')}
           </button>
           <a className="button" href={record ? recordPath(document.key, record.id) : listPath(document.key)}>
