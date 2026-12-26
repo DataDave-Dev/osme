@@ -108,12 +108,18 @@ public sealed class ChangeLogTranslationTests
         var renamed = await ApiTests.Send(server.Admin, HttpMethod.Patch, $"/api/docs/itdesk.priority/{high}", new { name = "Para hoy", version = 1 });
         Assert.Equal(HttpStatusCode.OK, renamed.Status);
 
-        var (_, body) = await ApiTests.Send(server.Admin, HttpMethod.Get, "/api/change-log?document=itdesk.priority", lang: "en");
+        async Task<(string? Old, string? New)[]> NamesAsync(string lang)
+        {
+            var (_, body) = await ApiTests.Send(server.Admin, HttpMethod.Get, "/api/change-log?document=itdesk.priority", lang: lang);
+            return [.. body.GetProperty("data").GetProperty("entries").EnumerateArray()
+                .SelectMany(e => e.GetProperty("changes").EnumerateArray()).Where(c => c.GetProperty("field").GetString() == "name")
+                .Select(c => (c.GetProperty("old").GetString(), c.GetProperty("new").GetString()))
+                .OrderBy(name => name.Item2, StringComparer.Ordinal)];
+        }
 
-        var names = body.GetProperty("data").GetProperty("entries").EnumerateArray()
-            .Select(e => Changes(e).TryGetValue("name", out var name) ? name.New! : "").Where(n => n.Length > 0);
-        // The one the customer renamed is told as it was stored, before and after.
-        Assert.Equal(["Alta", "Critical", "Low", "Medium", "Para hoy"], names.Order(StringComparer.Ordinal));
+        // The one the customer renamed is told as it was stored, before and after, the same in every language.
+        Assert.Equal([(null, "Alta"), (null, "Critical"), (null, "Low"), (null, "Medium"), ("Alta", "Para hoy")], await NamesAsync("en"));
+        Assert.Equal([(null, "Alta"), (null, "Baja"), (null, "Crítica"), (null, "Media"), ("Alta", "Para hoy")], await NamesAsync("es"));
         Assert.Contains((await server.CsvAsync($"lang=en&{Mexico}")).Lines, line => line.EndsWith(",\"Create\",\"Name\",\"\",\"Critical\""));
     }
 
@@ -164,6 +170,11 @@ public sealed class ChangeLogTranslationTests
     [InlineData("America//Mexico_City")]
     [InlineData("../../etc/passwd")]
     [InlineData("Central Standard Time (Mexico)")]
+    [InlineData("UTC-11")]
+    [InlineData("UTC+12")]
+    [InlineData("posixrules")]
+    [InlineData("posix/America/Tijuana")]
+    [InlineData("right/America/Tijuana")]
     public async Task A_time_zone_nobody_knows_is_the_one_of_the_server(string zone)
     {
         await using var server = await Server.StartAsync();

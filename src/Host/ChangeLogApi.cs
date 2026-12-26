@@ -39,13 +39,14 @@ public sealed partial class ChangeLogApi(
         translations?.Core.Get(lang, key, fallback) ?? fallback;
 
     // The names of the IANA list, one way each: the platform keeps in memory every spelling it finds.
-    [GeneratedRegex(@"\A[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}\z")]
+    // Next to them it has other files of its own, under posix and right, that are not of the list.
+    [GeneratedRegex(@"\A(?!posix|right/)[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}\z")]
     private static partial Regex TimeZoneName();
 
     private static TimeZoneInfo ResolveTimeZone(HttpRequest request, out string tzLabel)
     {
         var raw = request.Query["tz"].ToString();
-        if (TimeZoneName().IsMatch(raw) && TimeZoneInfo.TryFindSystemTimeZoneById(raw, out var found))
+        if (TimeZoneName().IsMatch(raw) && TimeZoneInfo.TryFindSystemTimeZoneById(raw, out var found) && found.HasIanaId)
         {
             tzLabel = found.Id;
             return found;
@@ -315,8 +316,9 @@ public sealed partial class ChangeLogApi(
 
     private static string Row(IEnumerable<string> cells) => string.Join(',', cells.Select(Cell)) + "\r\n";
 
-    [GeneratedRegex("([;\t\r\n]\"*)(?=[=+@-])")]
-    private static partial Regex FormulaInside();
+    // Spaces and quotes before the sign do not count: there are sheets that skip them.
+    [GeneratedRegex("((?:\\A|[;\t\r\n])[\\s\"-[\t\r\n]]*)(?=[=+@-])")]
+    private static partial Regex FormulaStart();
 
     /// <summary>
     /// Every cell quoted. What a spreadsheet would run as a formula gets an apostrophe in front:
@@ -325,8 +327,8 @@ public sealed partial class ChangeLogApi(
     /// </summary>
     public static string Cell(string value)
     {
-        value = FormulaInside().Replace(value, "$1'");
-        if (value.Length > 0 && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r') value = "'" + value;
+        value = FormulaStart().Replace(value, "$1'");
+        if (value.Length > 0 && value[0] is '\t' or '\r') value = "'" + value;
         return "\"" + value.Replace("\"", "\"\"") + "\"";
     }
 

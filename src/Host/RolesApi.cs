@@ -57,7 +57,7 @@ public sealed class RolesApi(
                     return AccessApi.InvalidBody();
                 var actor = AccessApi.ActorOf(context);
                 var change = await roles.UpdateAsync(roleId, name, grants, isActive, actor.Id, cancel, RequestLanguage.Resolve(context.Request));
-                if (change.Role is { } changed) log.Info("{Actor} changed role '{Role}' ({Id})", actor.Username, changed.Name, changed.Id);
+                if (change.Role is { } changed) log.Info("{Actor} changed role '{Role}' ({Id})", actor.Username, change.StoredName, changed.Id);
                 return Answer(change, StatusCodes.Status200OK);
             }
         });

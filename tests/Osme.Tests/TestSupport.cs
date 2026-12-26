@@ -46,10 +46,10 @@ public static class Repo
     /// <summary>A package (garbled) whose texts cannot be read: it must not load.</summary>
     public static readonly string BadTranslationPackages = Path.Combine(Root, "artifacts", "test-packages", "bad-translations");
 
-    private static readonly Lazy<string> Mixed = new(() =>
+    private static Lazy<string> Together(params string[] sources) => new(() =>
     {
         var folder = Directory.CreateTempSubdirectory("osme-mixed-packages-").FullName;
-        foreach (var source in new[] { Packages, RolePackages })
+        foreach (var source in sources)
             foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
             {
                 var target = Path.Combine(folder, Path.GetRelativePath(source, file));
@@ -59,8 +59,15 @@ public static class Repo
         return folder;
     });
 
+    private static readonly Lazy<string> Mixed = Together(Packages, RolePackages);
+
     /// <summary>The real packages (itdesk) together with gamma, for what needs two packages.</summary>
     public static string MixedPackages => Mixed.Value;
+
+    private static readonly Lazy<string> HalfReadable = Together(BadTranslationPackages, PolyglotPackages);
+
+    /// <summary>A package whose texts cannot be read (garbled) next to two that are well (anglo and polyglot).</summary>
+    public static string HalfReadablePackages => HalfReadable.Value;
 
     /// <summary>OSME_DB from the environment, or from the .env file at the repository root.</summary>
     public static string ConnectionString()

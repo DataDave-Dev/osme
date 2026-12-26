@@ -100,7 +100,10 @@ public sealed class CatalogTranslationTests
         await app.AdministratorAsync();
 
         Assert.Equal(4, await database.ScalarAsync<long>("SELECT count(*) FROM itdesk.priority"));
-        Assert.Contains(app.Log.Entries, e => e.Message.Contains("itdesk.priority.high") && e.Message.Contains("was not created"));
+        Assert.Contains(app.Log.Entries, e =>
+            e.Message.Contains("itdesk.priority.high") && e.Message.Contains("was not created") && e.Message.Contains("already"));
+        // The one of the customer stays as it was.
+        Assert.Equal("high", await database.ScalarAsync<string>("SELECT name FROM itdesk.priority WHERE origin IS NULL"));
     }
 
     [Theory]

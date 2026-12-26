@@ -54,9 +54,9 @@ public class PackageLoaderTests
     {
         var logger = new CapturingLogger();
 
-        var loaded = PackageLoader.Load(Repo.BadTranslationPackages, logger);
+        var loaded = PackageLoader.Load(Repo.HalfReadablePackages, logger);
 
-        Assert.Equal("core", Assert.Single(loaded).Manifest.Name);
+        Assert.Equal(["core", "anglo", "polyglot"], loaded.Select(p => p.Manifest.Name));
         // Which package, which file and where in it.
         Assert.Contains(logger.Entries, e =>
             e.Level == LogLevel.Warning && e.Message.Contains("garbled") && e.Message.Contains("locales/en.json") && e.Message.Contains("LineNumber: 2"));

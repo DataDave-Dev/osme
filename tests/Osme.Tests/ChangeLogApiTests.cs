@@ -257,6 +257,12 @@ public class ChangeLogApiTests
     [InlineData("a;\"=1+1\"", "a;\"\"'=1+1\"\"")]
     [InlineData("a\n=1+1", "a\n'=1+1")]
     [InlineData("a\r\n-1", "a\r\n'-1")]
+    [InlineData("a; =1+1", "a; '=1+1")]
+    [InlineData("a; \"=1+1\"", "a; \"\"'=1+1\"\"")]
+    [InlineData("a;\u00a0=1+1", "a;\u00a0'=1+1")]
+    [InlineData(" =1+1", " '=1+1")]
+    [InlineData("\"=1+1\"", "\"\"'=1+1\"\"")]
+    [InlineData(" a = b", " a = b")]
     [InlineData("5-3=2; a - b", "5-3=2; a - b")]
     public void A_value_that_would_be_a_formula_once_split_is_written_as_text(string value, string expected) =>
         Assert.Equal($"\"{expected}\"", Osme.Host.ChangeLogApi.Cell(value));

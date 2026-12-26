@@ -19,7 +19,8 @@ public enum RoleChangeStatus
     SystemRole,
 }
 
-public sealed record RoleChange(RoleChangeStatus Status, Role? Role, IReadOnlyList<FieldError> Errors);
+/// <summary>How a change ended. The stored name is for the log of the server, which does not follow the language of whoever changed it.</summary>
+public sealed record RoleChange(RoleChangeStatus Status, Role? Role, IReadOnlyList<FieldError> Errors, string? StoredName = null);
 
 /// <summary>
 /// Roles are data the customer edits (core.role, core.role_permission). A package only brings
@@ -150,6 +151,17 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         return await ReadAsync(connection, null, null, cancel, lang);
     }
 
+    /// <summary>What names the roles of an account in a language, in the order of those names.</summary>
+    public async Task<Func<IEnumerable<AccountRole>, IReadOnlyList<AccountRole>>> NamedInAsync(string lang, CancellationToken cancel = default)
+    {
+        var all = await ListAsync(cancel, lang);
+        return given =>
+        {
+            var held = given.Select(r => r.Id).ToHashSet();
+            return [.. all.Where(r => held.Contains(r.Id)).Select(r => new AccountRole(r.Id, r.Name))];
+        };
+    }
+
     public async Task<RoleChange> CreateAsync(
         string name, IReadOnlyList<Grant> permissions, Guid? by, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
@@ -254,7 +266,7 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
 
         var role = (await ReadAsync(connection, transaction, id, cancel, lang)).Single();
         await transaction.CommitAsync(cancel);
-        return new RoleChange(RoleChangeStatus.Done, role, []);
+        return new RoleChange(RoleChangeStatus.Done, role, [], name ?? currentName);
     }
 
     // Like a value of a catalog, single spaces inside; but what nobody sees, a line break too, is left for the check to refuse.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace Osme.Tests;
 
@@ -102,6 +103,8 @@ public sealed class RoleTranslationTests
 
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("own", body.GetProperty("data").GetProperty("permissions")[0].GetProperty("scope").GetString());
+        Assert.Equal("Requester", body.GetProperty("data").GetProperty("name").GetString());
+        Assert.Equal("Requester", await database.ScalarAsync<string>($"SELECT name FROM core.role WHERE id = '{id}'"));
     }
 
     [Fact]
@@ -152,6 +155,25 @@ public sealed class RoleTranslationTests
     }
 
     [Fact]
+    public async Task The_roles_of_whoever_is_inside_come_in_the_order_of_the_names_that_are_shown()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
+        await app.AdministratorAsync();
+        var account = await database.AddAccountAsync("both");
+        await database.GiveRoleAsync(account, "Solicitante");
+        await database.GiveRoleAsync(account, "Técnico de sistemas");
+        var browser = app.Browser();
+        Assert.Equal(HttpStatusCode.OK, (await OsmeApp.SignInAsync(browser, "both")).Status);
+
+        async Task<string[]> NamesAsync(string lang) =>
+            [.. (await SendWithLang(browser, HttpMethod.Get, "/api/session", lang)).Body.GetProperty("data").GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("name").GetString()!)];
+
+        Assert.Equal(["Solicitante", "Técnico de sistemas"], await NamesAsync("es"));
+        Assert.Equal(["IT Technician", "Requester"], await NamesAsync("en"));
+    }
+
+    [Fact]
     public async Task An_account_that_is_created_or_changed_comes_back_with_its_roles_in_the_requested_language()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -180,7 +202,8 @@ public sealed class RoleTranslationTests
 
         await SendWithLang(admin, HttpMethod.Patch, $"/api/roles/{id}", "en", new { is_active = false });
 
-        Assert.Contains(app.Log.Entries, e => e.Message.Contains("changed role") && e.Message.Contains(id.ToString()));
+        // As it is stored, and by its identifier.
+        Assert.Contains(app.Log.Entries, e => e.Message.Contains($"changed role 'Solicitante' ({id})"));
     }
 
     [Fact]
@@ -197,6 +220,7 @@ public sealed class RoleTranslationTests
         {
             var admin = await app.AdministratorAsync();
             Assert.Equal("Mesa de ayuda", await NameOfAsync(admin, "itdesk.technician", "en"));
+            Assert.Equal("Mesa de ayuda", await NameOfAsync(admin, "itdesk.technician", "es"));
             Assert.Equal("Requester", await NameOfAsync(admin, "itdesk.requester", "en"));
             Assert.Equal("Administrator", await NameOfAsync(admin, "core.administrator", "en"));
         }
@@ -220,5 +244,7 @@ public sealed class RoleTranslationTests
         Assert.Equal("Solicitante (itdesk)", await NameOfAsync(admin, "itdesk.requester", "en"));
         Assert.Equal("Solicitante (itdesk)", await NameOfAsync(admin, "itdesk.requester", "es"));
         Assert.Equal("IT Technician", await NameOfAsync(admin, "itdesk.technician", "en"));
+        Assert.Contains(app.Log.Entries, e => e.Level == LogLevel.Warning
+            && e.Message.Contains("itdesk.requester") && e.Message.Contains("'Solicitante (itdesk)'") && e.Message.Contains("already taken"));
     }
 }

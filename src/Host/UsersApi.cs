@@ -93,16 +93,8 @@ public sealed class UsersApi(AccountAdministration accounts, CoreSettings settin
         AllowMultipleSessions = await settings.GetAsync(CoreSettings.AllowMultipleSessions, fallback: true, cancel),
     };
 
-    /// <summary>What names the roles of an account for whoever asks: in their language, in the order of those names.</summary>
-    private async Task<Func<IEnumerable<AccountRole>, IReadOnlyList<AccountRole>>> NamedForAsync(HttpContext context, CancellationToken cancel)
-    {
-        var all = await roles.ListAsync(cancel, RequestLanguage.Resolve(context.Request));
-        return given =>
-        {
-            var held = given.Select(r => r.Id).ToHashSet();
-            return [.. all.Where(r => held.Contains(r.Id)).Select(r => new AccountRole(r.Id, r.Name))];
-        };
-    }
+    private Task<Func<IEnumerable<AccountRole>, IReadOnlyList<AccountRole>>> NamedForAsync(HttpContext context, CancellationToken cancel) =>
+        roles.NamedInAsync(RequestLanguage.Resolve(context.Request), cancel);
 
     private async Task<IResult> AnswerAsync(HttpContext context, AccountChange change, int done, CancellationToken cancel) => change.Status switch
     {
