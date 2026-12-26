@@ -148,7 +148,7 @@ const sameText = (typed: string, stored: string) => typed.trim() === stored.trim
  */
 function DocumentForm({ document, record: latest, onReload }: DocumentFormProps) {
   // The one the person started from: against it is told what they changed and whether somebody else did too.
-  const [record] = useState(latest)
+  const [record, setRecord] = useState(latest)
   const status = record ? statusOf(document, record) : null
   // Only what has a control can be asked for, and only there can a rejection be said under its field.
   // While the record is in a state that requires a field, the form asks for it like any required one.
@@ -166,6 +166,15 @@ function DocumentForm({ document, record: latest, onReload }: DocumentFormProps)
   const stored = (field: (typeof fields)[number]) =>
     field.type === 'reference' ? (pointed(field)?.id ?? '') : record ? textOf(record, field.name) : (field.default ?? shownAtFirst(field))
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((field) => [field.name, stored(field)])))
+  // The same one, named in another language: what nobody touched follows it.
+  if (record && latest && record !== latest && record.version === latest.version) {
+    setRecord(latest)
+    setValues(
+      Object.fromEntries(
+        fields.map((field) => [field.name, field.type !== 'reference' && values[field.name] === stored(field) ? textOf(latest, field.name) : (values[field.name] ?? '')]),
+      ),
+    )
+  }
   const drawn = fields.filter(hasControl)
   const [errors, setErrors] = useState<FieldError[]>([])
   const [problem, setProblem] = useState<Said>('')

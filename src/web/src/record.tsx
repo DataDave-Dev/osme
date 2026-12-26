@@ -30,7 +30,13 @@ export function RecordScreen({ documentKey, id }: { documentKey: string; id: str
 }
 
 /** What the detail is asking for before sending: the fields a state requires, or whom to assign to. */
-type Asking = { kind: 'transition'; transition: TransitionDescription; fields: FieldDescription[] } | { kind: 'assign'; field: FieldDescription }
+type Asking = (
+  | { kind: 'transition'; transition: TransitionDescription; fields: FieldDescription[] }
+  | { kind: 'assign'; field: FieldDescription }
+) & {
+  /** The one the person was looking at when they began: the answer goes with it, whatever was loaded since. */
+  version: number
+}
 
 /** What is being asked for as the description at hand says it: another language brings another description. */
 function inWordsOf(document: DocumentDescription, asking: Asking): Asking {
@@ -88,12 +94,12 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
   const accountFields = canAct ? document.fields.filter((field) => field.type === 'account') : []
 
   /** Sends a change with the version read. What the server rejects of a field comes back; the rest is said on the screen. */
-  async function change(changes: Record<string, string | null>): Promise<FieldError[]> {
+  async function change(changes: Record<string, string | null>, version: number): Promise<FieldError[]> {
     if (sending) return []
     setSending(true)
     setProblem(null)
     try {
-      const saved = await api.update(document.key, record.id, changes, record.version)
+      const saved = await api.update(document.key, record.id, changes, version)
       setRecord(saved)
       setAsking(null)
       setMoves((n) => n + 1)
@@ -133,13 +139,13 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
     const missing = document.fields.filter(
       (field) => field.requiredIn?.includes(transition.to) && isBlank(record[field.name]) && hasControl({ ...field, readOnly: false }),
     )
-    if (missing.length > 0) setAsking({ kind: 'transition', transition, fields: missing })
+    if (missing.length > 0) setAsking({ kind: 'transition', transition, fields: missing, version: record.version })
     else void direct({ status: transition.to })
   }
 
   /** A change sent with nothing asked first: there is no field to say a rejection under, so the screen says why. */
   async function direct(changes: Record<string, string | null>) {
-    const rejected = await change(changes)
+    const rejected = await change(changes, record.version)
     if (rejected.length > 0) setProblem({ kind: 'rejected', errors: rejected })
   }
 
@@ -168,7 +174,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
         {!asking &&
           accountFields.map((field) => (
             <span key={field.name} className="action-group">
-              <button type="button" disabled={sending} onClick={() => setAsking({ kind: 'assign', field })}>
+              <button type="button" disabled={sending} onClick={() => setAsking({ kind: 'assign', field, version: record.version })}>
                 {accountFields.length > 1 ? `${t('assign')}: ${field.label}` : t('assign')}
               </button>
               {assigned(field) !== me && (
@@ -215,7 +221,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
           asking={asking}
           record={record}
           sending={sending}
-          onSend={(values) => change({ status: asking.transition.to, ...values })}
+          onSend={(values) => change({ status: asking.transition.to, ...values }, asking.version)}
           onCancel={cancel}
         />
       )}
@@ -226,7 +232,7 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
           field={asking.field}
           current={assigned(asking.field) ?? ''}
           sending={sending}
-          onSend={(account) => change({ [asking.field.name]: account || null })}
+          onSend={(account) => change({ [asking.field.name]: account || null }, asking.version)}
           onCancel={cancel}
         />
       )}

@@ -184,22 +184,58 @@ test('a date out of range says which ones can be chosen, and counts as soon as i
   await userEvent.clear(box())
   await userEvent.type(box(), '21/12/2026')
   await userEvent.tab()
+  expect(box()).toHaveValue('21/12/2026')
   expect(box()).toHaveAccessibleDescription('Elige una fecha hasta el 20/12/2026.')
+  expect(chosen()).toHaveTextContent('')
+})
+
+test('what is no date in a language and is one in the other counts when it changes to that one', async () => {
+  render(<Harness />)
+  await userEvent.type(box(), '12/31/2026')
+  await userEvent.tab()
+  expect(box()).toHaveAttribute('aria-invalid', 'true')
+
+  await userEvent.click(screen.getByRole('button', { name: 'EN' }))
+  expect(screen.getByRole('textbox', { name: 'From' })).not.toHaveAttribute('aria-invalid')
+  expect(screen.getByRole('textbox', { name: 'From' })).toHaveValue('12/31/2026')
+  expect(chosen()).toHaveTextContent('2026-12-31')
+
+  // And it goes on being that date in both.
+  await userEvent.click(screen.getByRole('button', { name: 'ES' }))
+  expect(box()).toHaveValue('31/12/2026')
+  expect(box()).not.toHaveAttribute('aria-invalid')
+})
+
+test('a date that is wrong is cleared from the calendar', async () => {
+  render(<Harness />)
+  await userEvent.click(opener())
+  expect(screen.getByRole('button', { name: 'Limpiar' })).toBeDisabled()
+  await userEvent.click(opener())
+  await userEvent.type(box(), '31/02/2026')
+  await userEvent.click(opener())
+
+  await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
+
+  expect(box()).toHaveValue('')
+  expect(box()).not.toHaveAttribute('aria-invalid')
 })
 
 test('the calendar opens to the other side when it would not fit', async () => {
   render(<Harness initial="2026-12-11" />)
   const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
   measured.mockReturnValue({ left: 600, right: 868, top: 0, bottom: 0, width: 268, height: 300, x: 600, y: 0, toJSON: () => '' })
-  vi.stubGlobal('innerWidth', 790)
+  // What is left of a window of 880 with its scroll bar.
+  vi.stubGlobal('innerWidth', 880)
+  const seen = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(865)
   await userEvent.click(opener())
   expect(screen.getByRole('dialog')).toHaveClass('end')
 
   await userEvent.click(opener())
-  vi.stubGlobal('innerWidth', 1200)
+  seen.mockReturnValue(1200)
   fireEvent.click(opener())
   expect(screen.getByRole('dialog')).not.toHaveClass('end')
   measured.mockRestore()
+  seen.mockRestore()
   vi.unstubAllGlobals()
 })
 

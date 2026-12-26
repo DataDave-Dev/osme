@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 import App from './App'
@@ -104,6 +104,54 @@ test('the detail keeps what an action was asking for, and says it in the new lan
   expect(screen.getByText('Draft')).toBeInTheDocument()
 })
 
+test('an action half done goes with the version it was opened on, so what somebody else saved meanwhile is not written over', async () => {
+  let stored = an()
+  const fetchMock = open('#/sample.order/1', { [RECORD]: () => ok(stored), 'PATCH /api/docs/sample.order/1': rejected('conflict') })
+  await userEvent.click(await screen.findByRole('button', { name: 'Terminar' }))
+  await userEvent.type(screen.getByRole('textbox', { name: 'Resultado' }), 'Mine')
+
+  stored = an({ version: 2, outcome: 'Of somebody else' })
+  await toEnglish()
+  expect(await screen.findByText('Of somebody else')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Finish' }))
+
+  await waitFor(() => expect(sent(fetchMock, 'PATCH', '/api/docs/sample.order/1')).toEqual([{ status: 'done', outcome: 'Mine', version: 1 }]))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed this record')
+})
+
+test('what was asked for before saving and arrives after it is asked for again, and does not undo what is in sight', async () => {
+  let stored: Role = { ...technician(), id: 'r-desk', name: 'Desk', origin: null }
+  const late: (() => void)[] = []
+  let isSlow = false
+  const fetchMock = open('#/roles/r-desk', {
+    // What is read when it is asked for, however long it takes to arrive.
+    'GET /api/roles': () => {
+      const read = ok([stored])
+      if (!isSlow) return read
+      isSlow = false
+      return new Promise((resolve) => late.push(() => resolve(read)))
+    },
+    'GET /api/permissions': () => ok(catalog()),
+    'PATCH /api/roles/r-desk': () => ok((stored = { ...stored, name: 'Help desk' })),
+  })
+  const name = await screen.findByRole('textbox', { name: 'Nombre' })
+  await userEvent.clear(name)
+  await userEvent.type(name, 'Help desk')
+  isSlow = true
+  await toEnglish()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('heading', { name: 'Help desk' })).toBeInTheDocument()
+
+  const asked = () => fetchMock.mock.calls.filter(([url, init]) => url === '/api/roles' && !init?.method).length
+  const before = asked()
+  late[0]!()
+
+  await waitFor(() => expect(asked()).toBe(before + 1))
+  expect(await screen.findByRole('checkbox', { name: /Order: Create/ })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Help desk' })).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Help desk')
+})
+
 test('a comment half written stays when the language changes', async () => {
   open('#/sample.order/1', { [RECORD]: ok(an()) })
   await userEvent.type(await screen.findByRole('textbox', { name: 'Comentario' }), 'On my way')
@@ -193,6 +241,43 @@ test('the screen of an account keeps the roles marked and not saved', async () =
   expect(screen.getByRole('checkbox', { name: 'Desk' })).toBeChecked()
 })
 
+test('a role somebody else took away from an account is not given back by whoever had it open', async () => {
+  const roles = () => [{ id: 'r-tech', name: said('Técnico', 'Technician') }, { id: 'r-desk', name: 'Desk' }, { id: 'r-boss', name: 'Boss' }]
+  let held = roles().filter((role) => role.id !== 'r-desk')
+  const fetchMock = open('#/users/u1', {
+    'GET /api/users': () => ok([{ ...person(), roles: held }]),
+    'GET /api/users/roles': () => ok(roles()),
+    'PATCH /api/users/u1': () => ok(person()),
+  })
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Desk' }))
+
+  held = [person().roles[0]!]
+  await toEnglish()
+
+  expect(await screen.findByRole('checkbox', { name: 'Technician' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Boss' })).not.toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Save roles' }))
+  await waitFor(() => expect(sent(fetchMock, 'PATCH', '/api/users/u1')).toEqual([{ roles: ['r-tech', 'r-desk'] }]))
+})
+
+test('a permission somebody else took away from a role is not given back, and what the person marked stays', async () => {
+  let given = grants('sample.order.read', 'sample.order.create')
+  const fetchMock = open('#/roles/r-tech', {
+    'GET /api/roles': () => ok([{ ...technician(), permissions: given }]),
+    'GET /api/permissions': () => ok(catalog()),
+    'PATCH /api/roles/r-tech': () => ok(technician()),
+  })
+  await userEvent.click(await screen.findByRole('checkbox', { name: /Orden: Modificar/ }))
+
+  given = grants('sample.order.read')
+  await toEnglish()
+
+  expect(await screen.findByRole('checkbox', { name: /Order: Create/ })).not.toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(sent(fetchMock, 'PATCH', '/api/roles/r-tech')).toEqual([{ name: 'Technician', permissions: grants('sample.order.read', 'sample.order.update') }]))
+})
+
 test('the values of a catalog are named in the new language', async () => {
   const kinds = (): DocumentDescription => ({
     key: 'sample.order', label: said('Tipo', 'Kind'), package: 'sample', canUpdate: true, catalog: { nameMaxLength: 100, toneField: null },
@@ -207,6 +292,24 @@ test('the values of a catalog are named in the new language', async () => {
   await toEnglish()
 
   expect(await screen.findByRole('cell', { name: 'Low' })).toBeInTheDocument()
+})
+
+test('editing a value of a catalog, its name follows the language and is not sent as if it had been changed', async () => {
+  const fetchMock = open('#/sample.order/1/edit', {
+    'GET /api/meta/sample.order': () =>
+      ok(kinds({ fields: [field('name', said('Nombre', 'Name'), 'text', { required: true }), field('notes', said('Notas', 'Notes'), 'text')] })),
+    [RECORD]: () => ok({ ...low(), notes: null }),
+    'PATCH /api/docs/sample.order/1': () => ok(low()),
+  })
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Notas' }), 'When there is time')
+  expect(screen.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Baja')
+
+  await toEnglish()
+
+  expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Low')
+  expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('When there is time')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(sent(fetchMock, 'PATCH', '/api/docs/sample.order/1')).toEqual([{ notes: 'When there is time', version: 1 }]))
 })
 
 test('without an answer in the new language what was there stays, with what was typed', async () => {
@@ -366,14 +469,21 @@ test('a value says in the new language why it was not turned off, or that it was
 })
 
 test('a page keeps its language although another tab changes it or nothing can be remembered', async () => {
-  open('#/sample.order/new', {})
+  const fetchMock = open('#/sample.order/new', { 'GET /api/docs/sample.order': ok([]) })
   await screen.findByRole('textbox', { name: 'Título' })
   await toEnglish()
   await screen.findByRole('textbox', { name: 'Title' })
 
   // Another tab went back to Spanish: this one goes on in English, also in what it asks for.
   window.localStorage.setItem('osme.language', 'es')
-  expect(getLanguage()).toBe('en')
+  fireEvent(window, new StorageEvent('storage', { key: 'osme.language', oldValue: 'en', newValue: 'es', storageArea: window.localStorage }))
+  expect(screen.getByRole('textbox', { name: 'Title' })).toBeInTheDocument()
+  fetchMock.mockClear()
+  window.location.hash = '#/sample.order'
+  expect(await screen.findByRole('link', { name: 'Create the first one' })).toBeInTheDocument()
+  expect(fetchMock.mock.calls.length).toBeGreaterThan(0)
+  for (const [, init] of fetchMock.mock.calls) expect(new Headers(init?.headers).get('Accept-Language')).toBe('en')
+
   window.localStorage.removeItem('osme.language')
   expect(getLanguage()).toBe('en')
   expect(document.documentElement.lang).toBe('en')

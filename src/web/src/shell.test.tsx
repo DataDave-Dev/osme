@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { StrictMode } from 'react'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from './App'
 import { account, frame, grants, ok, record, request, sampleModule, serve, signedOut } from './test-helpers'
 
@@ -528,6 +529,21 @@ describe('on a phone', () => {
 
     await waitFor(() => expect(state()).toBe(false))
     expect(window.location.hash).toBe('#/sample.request')
+  })
+
+  test('loading the page again with the drawer open does not leave a going back that does nothing', async () => {
+    window.location.hash = '#/sample.request'
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+    // As the browser leaves it: the entry of the drawer is still there, and the drawer is not.
+    window.history.pushState({ drawer: true }, '')
+    serve({ ...frame(), ...screens })
+
+    render(<StrictMode><App /></StrictMode>)
+    await screen.findByRole('cell', { name: 'Only' })
+
+    isClosed()
+    expect(back).toHaveBeenCalledTimes(1)
+    back.mockRestore()
   })
 
   test('the drawer has only what the account may see', async () => {

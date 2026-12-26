@@ -155,6 +155,13 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
   const drawerSearch = useRef<HTMLInputElement>(null)
   const isMobile = useIsMobile(() => setDrawerOpen(false))
 
+  // Loaded again with the drawer open, the page is left on its entry of the history with no drawer to close.
+  useEffect(() => {
+    if (!(window.history.state as { drawer?: boolean } | null)?.drawer) return
+    window.history.replaceState(null, '')
+    window.history.back()
+  }, [])
+
   useEffect(() => {
     if (!drawerOpen) return
     const opener = menuButton.current

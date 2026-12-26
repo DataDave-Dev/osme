@@ -10,7 +10,7 @@ import { Loaded } from './screens'
 import { useAccount } from './session'
 import { ScreenHeader } from './shell'
 import { Notice, ScreenMessage, Tag } from './ui'
-import { useLoad, useLoaded } from './useLoad'
+import { rebased, useLoad, useLoaded } from './useLoad'
 import { useReviewGuard } from './useReviewGuard'
 
 type AccountState = 'inactive' | 'locked' | 'temporary' | 'active'
@@ -514,10 +514,13 @@ export function UserScreen({ id, action }: { id: string; action?: string }) {
   )
 }
 
+const idsOf = (roles: NamedRole[]) => roles.map((role) => role.id)
+
 function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: NamedRole[]; action?: string }) {
   const me = useAccount()
-  const [user, setUser] = useLoaded(initial)
-  const [chosen, setChosen] = useState(() => initial.roles.map((role) => role.id))
+  const [chosen, setChosen] = useState(() => idsOf(initial.roles))
+  // A role somebody else took away meanwhile is not left marked, to be given back; what the person marked stays.
+  const [user, setUser] = useLoaded(initial, (next, before) => setChosen(rebased(chosen, idsOf(before.roles), idsOf(next.roles), (id) => id)))
   const [asking, setAsking] = useState<'deactivate' | 'password' | null>(action === 'password' ? 'password' : null)
   const [temporary, setTemporary] = useState('')
   const [errors, setErrors] = useState<FieldError[]>([])
@@ -545,7 +548,7 @@ function UserDetail({ initial, roles, action }: { initial: UserAccount; roles: N
     try {
       const next = await api.updateUser(user.id, what)
       setUser(next)
-      setChosen(next.roles.map((role) => role.id))
+      setChosen(idsOf(next.roles))
       setAsking(null)
       setTemporary('')
       setSaid('done')

@@ -98,6 +98,9 @@ export function DateField({ id, label, value, min, max, onChange }: DateFieldPro
   // What was left typed and is no date to filter by: it stays in sight with the reason, and counts for nothing.
   // One that exists but does not fit is kept as the date it is, whatever the language it was typed in.
   const [left, setLeft] = useState<{ text: string; iso: string | null } | null>(null)
+  // What is no date in a language may be one in the other.
+  const readAnew = left && !left.iso ? parseDateInput(left.text, language) : null
+  if (left && readAnew) setLeft({ ...left, iso: readAnew })
   const wrong = left && left.iso !== value ? left : null
   const [isOpen, setIsOpen] = useState(false)
 
@@ -198,6 +201,7 @@ export function DateField({ id, label, value, min, max, onChange }: DateFieldPro
           value={value}
           min={min}
           max={max}
+          canClear={value !== '' || wrong !== null}
           onChoose={(next) => {
             setLeft(null)
             onChange(next)
@@ -210,6 +214,7 @@ export function DateField({ id, label, value, min, max, onChange }: DateFieldPro
 }
 
 interface CalendarPopoverProps extends Pick<DateFieldProps, 'label' | 'value' | 'min' | 'max'> {
+  canClear: boolean
   /** The day chosen, or nothing when the date is cleared. */
   onChoose: (iso: string) => void
 }
@@ -218,7 +223,7 @@ interface CalendarPopoverProps extends Pick<DateFieldProps, 'label' | 'value' | 
  * The days of a month. It takes the cursor when it opens: the arrows go by days and weeks, Home and
  * End to the ends of the week, Page Up and Page Down by months, and Enter chooses.
  */
-function CalendarPopover({ label, value, min, max, onChoose }: CalendarPopoverProps) {
+function CalendarPopover({ label, value, min, max, canClear, onChoose }: CalendarPopoverProps) {
   const { language } = useLanguage()
   const [today] = useState(() => isoOf(new Date()))
   const [cursor, setCursor] = useState(() => within(value || today, min, max))
@@ -227,8 +232,8 @@ function CalendarPopover({ label, value, min, max, onChoose }: CalendarPopoverPr
   // The cursor of the page goes along when the keyboard moved the day, not when the month was changed with its buttons.
   const isFollowing = useRef(true)
 
-  // Hung from the left of the field, unless there it would go past the edge of the window.
-  useLayoutEffect(() => setIsAtEnd(box.current!.getBoundingClientRect().right > window.innerWidth), [])
+  // Hung from the left of the field, unless there it would go past the edge of what is seen, which a scroll bar takes from.
+  useLayoutEffect(() => setIsAtEnd(box.current!.getBoundingClientRect().right > document.documentElement.clientWidth), [])
 
   useEffect(() => {
     if (isFollowing.current) box.current?.querySelector<HTMLElement>('.date-grid [tabindex="0"]')?.focus()
@@ -307,7 +312,7 @@ function CalendarPopover({ label, value, min, max, onChoose }: CalendarPopoverPr
         <button type="button" className="link" disabled={isOutOfBounds(today, min, max)} onClick={() => onChoose(today)}>
           {t('today')}
         </button>
-        <button type="button" className="link" disabled={!value} onClick={() => onChoose('')}>
+        <button type="button" className="link" disabled={!canClear} onClick={() => onChoose('')}>
           {t('clearDate')}
         </button>
       </div>

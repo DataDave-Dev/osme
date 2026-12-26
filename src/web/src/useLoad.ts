@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { type Dispatch, type SetStateAction, useEffect, useState } from 'react'
+import { changesSoFar } from './api'
 import { useLanguage } from './messages'
 
 export type Load<T> = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'ready'; data: T }
@@ -7,6 +8,7 @@ export type Load<T> = { status: 'loading' } | { status: 'error'; error: unknown 
 /**
  * Runs `load` whenever `key` changes, and again on `retry`. Another language asks for the same
  * again: what was shown stays while it travels, and if it does not come, so nothing typed is lost.
+ * An answer that crossed with a change on its way is not used, but asked for again.
  */
 export function useLoad<T>(key: string, load: () => Promise<T>, family?: string): { state: Load<T>; retry: () => void } {
   const { language } = useLanguage()
@@ -17,14 +19,22 @@ export function useLoad<T>(key: string, load: () => Promise<T>, family?: string)
 
   useEffect(() => {
     let current = true
-    load().then(
-      (data) => current && setSettled({ request, asked, family, state: { status: 'ready', data } }),
-      (error: unknown) =>
-        current &&
-        setSettled((before) =>
-          before?.asked === asked && before.state.status === 'ready' ? { ...before, request } : { request, asked, family, state: { status: 'error', error } },
-        ),
-    )
+    const ask = () => {
+      const changes = changesSoFar()
+      load().then(
+        (data) => {
+          if (!current) return
+          if (changesSoFar() !== changes) return ask()
+          setSettled({ request, asked, family, state: { status: 'ready', data } })
+        },
+        (error: unknown) =>
+          current &&
+          setSettled((before) =>
+            before?.asked === asked && before.state.status === 'ready' ? { ...before, request } : { request, asked, family, state: { status: 'error', error } },
+          ),
+      )
+    }
+    ask()
     return () => {
       current = false
     }
@@ -54,4 +64,12 @@ export function useLoaded<T>(loaded: T, onAnew?: (loaded: T, before: T) => void)
     onAnew?.(loaded, value)
   }
   return [value, setValue]
+}
+
+/** What a person marked, over what was loaded anew: what they changed stays as they left it, and the rest follows. */
+export function rebased<T>(marked: T[], before: T[], loaded: T[], keyOf: (one: T) => string): T[] {
+  const byKey = (set: T[]) => new Map(set.map((one) => [keyOf(one), one]))
+  const [mine, was, now] = [byKey(marked), byKey(before), byKey(loaded)]
+  const isTouched = (key: string) => JSON.stringify(mine.get(key)) !== JSON.stringify(was.get(key))
+  return [...new Set([...now.keys(), ...mine.keys()])].map((key) => (isTouched(key) ? mine : now).get(key)).filter((one) => one !== undefined)
 }
