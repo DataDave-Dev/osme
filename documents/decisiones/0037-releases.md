@@ -61,7 +61,7 @@ Todo lo siguiente lo decidió DataDave-Dev el 2026-11-30, respondiendo preguntas
 
 ## Pendientes
 
-Sin decidir. DataDave-Dev dejó dicho el 2026-11-30 que se deciden antes del primer release, cuando exista el instalador (change `0-5-1`):
+Decididos el 2026-12-26 en la [decisión 0047](0047-como-se-arma-un-release.md). Eran:
 
 - Quién hace la instalación limpia y en qué equipo y sistema.
 - Dónde vive el número de versión dentro del código (hoy `src/web/package.json` dice `0.0.0`) y quién lo cambia.

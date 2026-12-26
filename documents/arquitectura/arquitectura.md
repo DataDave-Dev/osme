@@ -103,7 +103,7 @@ Un solo repositorio (`osme`) para núcleo, módulos oficiales, localizaciones of
 
 - Una verificación automática falla si un módulo usa código interno de otro; solo se permiten servicios públicos y eventos.
 - Cada cambio corre las pruebas de todos los módulos.
-- En repositorios aparte: las extensiones de terceros (cada autor el suyo) y la tienda (otro producto, maneja cobros). Instalador de Windows: repositorio aparte o carpeta, por decidir.
+- En repositorios aparte: las extensiones de terceros (cada autor el suyo) y la tienda (otro producto, maneja cobros). El instalador de Windows va en este, en `installer/windows/` ([decisión 0046](../decisiones/0046-instalador-de-windows.md)).
 - Si un módulo llega a tener equipo y ritmo propios, se saca a su repositorio; como solo se comunica por servicios públicos, es mover una carpeta.
 
 Tres tipos de paquete, mismo formato: **módulo**, **localización**, **extensión**.
