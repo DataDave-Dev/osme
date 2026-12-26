@@ -48,10 +48,13 @@ En construcción. Lo que corre hoy de punta a punta:
 - Entrada con usuario y contraseña; cuentas, roles editables y permisos por módulo.
 - Alta inicial por pasos: empresa y primera cuenta de administrador.
 - Módulo de TI interno: un ticket se levanta desde el navegador, se toma o se asigna, se edita y pasa por sus estados (abierto, en proceso, resuelto, cerrado), con su historial a la vista.
+- Cada ticket se conversa: comentarios, notas internas que no ve quien solo ve sus propios tickets, y archivos adjuntos.
+- Catálogos configurables, empezando por la prioridad del ticket.
 - Bitácora de cambios: cada alta y cada edición queda registrada con quién, cuándo y qué cambió, y se exporta a CSV o Excel.
+- Toda la interfaz en español e inglés, en computadora y en celular.
 - El servidor atiende a toda la red local, solo por conexión cifrada (HTTPS).
 
-Lo que sigue en la entrega 0.1: conversar un ticket (comentarios, notas internas y adjuntos), catálogos configurables, dos idiomas y pantalla de celular, y el instalador de Windows (changes `0-3-3`, `0-3-2`, `0-4-1` y `0-5-1`). La interfaz hoy está solo en español.
+De la entrega 0.1 solo falta el instalador de Windows (change `0-5-1`).
 
 Todavía no hay versión instalable.
 

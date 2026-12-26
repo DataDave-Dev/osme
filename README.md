@@ -48,10 +48,13 @@ Under construction. What runs end to end today:
 - Sign-in with username and password; accounts, editable roles and per-module permissions.
 - Step-by-step initial setup: company and first administrator account.
 - Internal IT module: a ticket is filed from the browser, taken or assigned, edited, and moved through its states (open, in progress, resolved, closed), with its history in view.
+- Every ticket can be discussed: comments, internal notes hidden from whoever only sees their own tickets, and attached files.
+- Configurable catalogs, starting with the ticket priority.
 - Change log: every creation and every edit is recorded with who, when and what changed, and exports to CSV or Excel.
+- The whole interface in English and Spanish, on a computer or a phone.
 - The server answers the whole local network, over an encrypted connection (HTTPS) only.
 
-Next in release 0.1: discussing a ticket (comments, internal notes and attachments), configurable catalogs, two languages and a phone layout, and the Windows installer (changes `0-3-3`, `0-3-2`, `0-4-1` and `0-5-1`). The interface is in Spanish only for now.
+Only the Windows installer is left for release 0.1 (change `0-5-1`).
 
 There is no installable release yet.
 
