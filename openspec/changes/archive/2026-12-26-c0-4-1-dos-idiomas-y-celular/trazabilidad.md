@@ -49,7 +49,7 @@ Rutas: servidor en `tests/Osme.Tests/` (contra Postgres real), componentes en `s
 | Un paquete trae valores de fábrica, y el cliente los edita | Primera carga | CS › `The_first_load_creates_the_factory_values_in_order_active_and_one_of_them_default`; TP › `A_new_installation_has_the_four_priorities_in_order_with_their_tones_and_medium_as_default` | cubierto | — |
 | | Valor de fábrica intacto pedido en español y en inglés | CT › `Factory_catalog_values_translate_while_not_renamed_and_keep_client_name_once_renamed` (pasos 1 a 4); e2e-l › `the language changes from the menu of the account, everywhere but in what people wrote` | cubierto | — |
 | | Editar el tono en inglés no marca el valor como renombrado | CT › la misma, paso 5 (el tono nuevo se lee; en español sigue "Baja") | cubierto | — |
-| | Un valor de fábrica renombrado sobrevive al reinicio y se ve igual en todo idioma | CS › `A_second_start_creates_nothing_again_and_writes_nothing_over_what_the_customer_changed`; CT › la misma, paso 7 (en los dos idiomas) | cubierto | — (salvedad 6) |
+| | Un valor de fábrica renombrado sobrevive al reinicio | CS › `A_second_start_creates_nothing_again_and_writes_nothing_over_what_the_customer_changed`; CT › la misma, paso 7 (en los dos idiomas) | cubierto | — (salvedad 6) |
 | | Nombre de fábrica en otro idioma no puede repetirse mientras siga intacto | CT › la misma, paso 6 (422 `name_taken`; siguen siendo cuatro valores) | cubierto | — |
 | | Un valor de fábrica desactivado no regresa | CS › `A_second_start_creates_nothing_again_…` | cubierto | — (salvedad 6) |
 | | Un valor de fábrica intacto | CS › la misma (tono); CA › `A_factory_value_that_only_changes_place_is_not_marked_as_renamed` (lugar) | cubierto | — |

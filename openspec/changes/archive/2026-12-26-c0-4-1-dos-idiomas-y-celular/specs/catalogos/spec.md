@@ -28,7 +28,7 @@ El sistema NO SHALL cargar un paquete cuyo catálogo no declare exactamente un v
 - **THEN** el tono cambia y el valor sigue sin marcarse como renombrado
 - **AND** quien lo consulta en español sigue viéndolo en español
 
-#### Scenario: Un valor de fábrica renombrado sobrevive al reinicio y se ve igual en todo idioma
+#### Scenario: Un valor de fábrica renombrado sobrevive al reinicio
 - **WHEN** se renombra un valor de fábrica a un nombre propio del cliente y el servidor se reinicia
 - **THEN** el valor conserva el nombre nuevo tanto al consultarlo en español como en inglés
 - **AND** no aparece otro valor con el nombre original
