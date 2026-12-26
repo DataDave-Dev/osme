@@ -234,6 +234,8 @@ Con la decisión 15 ya construida, tres agentes distintos y sin contexto revisar
 3. **Textos fijos: se escribe el límite.** La verificación no ve un texto guardado en una variable, una lista o una función y dibujado después. La spec lo dice y esos casos se buscan en la revisión de código. **Descartado:** hacer fallar todo literal con espacio o mayúscula inicial, por la lista de excepciones que habría que mantener.
 4. **Paquete que no carga: se acepta.** Mientras un paquete está caído, el servidor no sabe cómo se llaman sus roles en el otro idioma y alguien podría crear uno con ese nombre; al volver el paquete habría dos iguales en ese idioma. Es muy raro y se arregla renombrando uno. **Descartado:** avisar en el registro al arrancar.
 
+**Al comprobar estas correcciones**, los mismos revisores las dieron por cerradas y encontraron tres bajos que las dejaban incompletas. Se corrigieron sin preguntar, porque lo que debía pasar ya estaba decidido: una recarga y un guardado que llegan casi juntos ya no devuelven el dato anterior; `tz=localtime`, un archivo que traen algunos sistemas, se rechaza como los otros; y mientras una acción pide un dato, desactivar o reactivar un valor de catálogo espera como las demás acciones.
+
 **Sin comprobar:** cómo abren el CSV Excel, LibreOffice o Google Sheets reales, y si alguna versión toma por fórmula los signos de ancho completo (`＝`), que no llevan apóstrofo.
 
 ## Open Questions

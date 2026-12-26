@@ -152,6 +152,32 @@ test('what was asked for before saving and arrives after it is asked for again, 
   expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Help desk')
 })
 
+test.each([1, 2, 6, 12])('what was read before saving does not win over what was saved when both answers arrive together, %i steps apart', async (steps) => {
+  const stored: Role = { ...technician(), id: 'r-desk', name: 'Desk', origin: null }
+  const answers: Record<string, () => void> = {}
+  const held = (name: string, body: unknown) => new Promise((resolve) => (answers[name] = () => resolve(body)))
+  let isSlow = false
+  open('#/roles/r-desk', {
+    'GET /api/roles': () => (isSlow ? held('read', ok([{ ...stored }])) : ok([{ ...stored }])),
+    'GET /api/permissions': () => ok(catalog()),
+    'PATCH /api/roles/r-desk': () => held('saved', ok({ ...stored, name: 'Help desk' })),
+  })
+  const name = await screen.findByRole('textbox', { name: 'Nombre' })
+  await userEvent.clear(name)
+  await userEvent.type(name, 'Help desk')
+  isSlow = true
+  await toEnglish()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  answers.read!()
+  for (let step = 0; step < steps; step++) await Promise.resolve()
+  answers.saved!()
+
+  expect(await screen.findByRole('heading', { name: 'Help desk' })).toBeInTheDocument()
+  expect(await screen.findByText('Done.')).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Help desk')
+})
+
 test('a comment half written stays when the language changes', async () => {
   open('#/sample.order/1', { [RECORD]: ok(an()) })
   await userEvent.type(await screen.findByRole('textbox', { name: 'Comentario' }), 'On my way')

@@ -39,8 +39,8 @@ public sealed partial class ChangeLogApi(
         translations?.Core.Get(lang, key, fallback) ?? fallback;
 
     // The names of the IANA list, one way each: the platform keeps in memory every spelling it finds.
-    // Next to them it has other files of its own, under posix and right, that are not of the list.
-    [GeneratedRegex(@"\A(?!posix|right/)[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}\z")]
+    // Next to them it has other files of its own that are not of the list: posix, right and, in some systems, localtime.
+    [GeneratedRegex(@"\A(?!posix|right/|localtime\z)[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}\z")]
     private static partial Regex TimeZoneName();
 
     private static TimeZoneInfo ResolveTimeZone(HttpRequest request, out string tzLabel)

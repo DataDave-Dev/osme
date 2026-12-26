@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { type Dispatch, type SetStateAction, useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { changesSoFar } from './api'
 import { useLanguage } from './messages'
 
@@ -25,7 +26,8 @@ export function useLoad<T>(key: string, load: () => Promise<T>, family?: string)
         (data) => {
           if (!current) return
           if (changesSoFar() !== changes) return ask()
-          setSettled({ request, asked, family, state: { status: 'ready', data } })
+          // Drawn at once: the answer of a change may be right behind, and it has to come out on top of this one.
+          flushSync(() => setSettled({ request, asked, family, state: { status: 'ready', data } }))
         },
         (error: unknown) =>
           current &&

@@ -173,6 +173,7 @@ public sealed class ChangeLogTranslationTests
     [InlineData("UTC-11")]
     [InlineData("UTC+12")]
     [InlineData("posixrules")]
+    [InlineData("localtime")]
     [InlineData("posix/America/Tijuana")]
     [InlineData("right/America/Tijuana")]
     public async Task A_time_zone_nobody_knows_is_the_one_of_the_server(string zone)

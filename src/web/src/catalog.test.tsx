@@ -236,6 +236,16 @@ test('making a value the default tags it and says it', async () => {
   expect(said()).toContain('High es ahora el predeterminado.')
 })
 
+test('while an action asks for something, turning the value off or on waits like the rest', async () => {
+  const owned = { ...level, fields: [...level.fields, { name: 'owner_id', label: 'Responsable', type: 'account' as const, required: false, readOnly: false, maxLength: null, options: null, default: null, inList: false }] }
+  open('#/sample.level/c', { 'GET /api/docs/sample.level/c': ok({ ...high, owner_id: null }), 'GET /api/docs/sample.level/fields/owner_id/accounts': ok([]) }, owned)
+  await userEvent.click(await screen.findByRole('button', { name: 'Asignar' }))
+
+  expect(screen.queryByRole('button', { name: 'Desactivar' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+  expect(screen.getByRole('button', { name: 'Desactivar' })).toBeInTheDocument()
+})
+
 test('the detail of the default offers neither to deactivate it nor to make it the default, and says why', async () => {
   open('#/sample.level/b', { 'GET /api/docs/sample.level/b': ok(medium) })
 

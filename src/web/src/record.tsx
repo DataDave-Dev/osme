@@ -169,8 +169,8 @@ function Detail({ document, stored, onReload }: { document: DocumentDescription;
             {t('edit')}
           </a>
         )}
-        {document.catalog && canAct && <CatalogActions document={document} value={record} disabled={sending} onAct={(action, done) => void act(action, done)} />}
         {/* While something is being asked for, the actions wait: one thing at a time. */}
+        {!asking && document.catalog && canAct && <CatalogActions document={document} value={record} disabled={sending} onAct={(action, done) => void act(action, done)} />}
         {!asking &&
           accountFields.map((field) => (
             <span key={field.name} className="action-group">
