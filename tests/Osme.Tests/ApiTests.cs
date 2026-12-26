@@ -10,9 +10,10 @@ public class ApiTests
 {
     private const string Tickets = "/api/docs/itdesk.ticket";
 
-    internal static async Task<(HttpStatusCode Status, JsonElement Body)> Send(HttpClient client, HttpMethod method, string url, object? body = null)
+    internal static async Task<(HttpStatusCode Status, JsonElement Body)> Send(HttpClient client, HttpMethod method, string url, object? body = null, string? lang = null)
     {
         using var request = new HttpRequestMessage(method, url) { Content = body is null ? null : JsonContent.Create(body) };
+        if (lang is not null) request.Headers.AcceptLanguage.ParseAdd(lang);
         using var response = await client.SendAsync(request);
         return (response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>());
     }

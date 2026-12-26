@@ -80,10 +80,18 @@ public sealed partial class DocumentStore
             // place. A start with nothing to create takes nothing, and waits for nobody.
             if (!isTaken) await TakeCatalogAsync(connection, transaction, catalog, cancel);
             isTaken = true;
-            if (await ScalarAsync(connection, transaction, $"SELECT 1 FROM {table} WHERE lower({NameColumn}) = lower($1)", cancel, factory.Name) is not null)
+            // In any language: two values are never shown by the same name.
+            string? taken = null;
+            foreach (var name in FactoryNames(origin).Prepend(factory.Name))
             {
-                logger?.LogWarning(
-                    "Factory value {Origin} was not created: the catalog already has a value named '{Name}'", origin, factory.Name);
+                if (await ScalarAsync(connection, transaction, $"SELECT 1 FROM {table} WHERE lower({NameColumn}) = lower($1)", cancel, name) is null
+                    && !await HasFactoryNameConflictAsync(connection, transaction, catalog, name, null, cancel)) continue;
+                taken = name;
+                break;
+            }
+            if (taken is not null)
+            {
+                logger?.LogWarning("Factory value {Origin} was not created: the catalog already has a value named '{Name}'", origin, taken);
                 continue;
             }
 
@@ -264,11 +272,14 @@ public sealed partial class DocumentStore
         return isActive is true ? pointed.ToString() : sent;
     }
 
-    /// <summary>The name of every value of the given catalogs, by identifier: what the change log shows in place of one.</summary>
-    public async Task<Dictionary<Guid, string>> ValueNamesAsync(
+    /// <summary>
+    /// The name of every value of the given catalogs, by identifier: what the change log shows in
+    /// place of one. With it, whether it is a factory value nobody has renamed.
+    /// </summary>
+    public async Task<Dictionary<Guid, (string Name, bool IsUntouched)>> ValueNamesAsync(
         IEnumerable<DocumentDescription> catalogs, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
-        var names = new Dictionary<Guid, string>();
+        var names = new Dictionary<Guid, (string, bool)>();
         var sql = string.Join(" UNION ALL ", catalogs.Select(c => $"SELECT id, {NameColumn}, {Origin}, {DocumentModelBuilder.IsRenamed} FROM {Table(c)}"));
         if (sql.Length == 0) return names;
         await using var command = dataSource.CreateCommand(sql);
@@ -278,7 +289,7 @@ public sealed partial class DocumentStore
             var stored = reader.GetString(1);
             var origin = reader.IsDBNull(2) ? null : reader.GetString(2);
             var renamed = reader.GetBoolean(3);
-            names[reader.GetGuid(0)] = TranslateOrigin(origin, renamed, stored, lang);
+            names[reader.GetGuid(0)] = (TranslateOrigin(origin, renamed, stored, lang), origin is not null && !renamed);
         }
         return names;
     }

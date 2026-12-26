@@ -222,7 +222,9 @@ public class ChangeLogApiTests
         var csv = await server.ExportAsync(server.Administrator);
 
         var lines = csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal("\"Fecha\",\"Cuenta\",\"Documento\",\"Registro\",\"Acción\",\"Campo\",\"Antes\",\"Después\"", lines[0]);
+        // Whoever reads the dates is told in which time zone they are.
+        Assert.StartsWith("\"Fecha (", lines[0]);
+        Assert.EndsWith(")\",\"Cuenta\",\"Documento\",\"Registro\",\"Acción\",\"Campo\",\"Antes\",\"Después\"", lines[0]);
         // The heading, the two of the test and, of each factory value, its name and its tone.
         Assert.Equal(3 + FactoryValues * 2, lines.Length);
         Assert.EndsWith($",\"Ana Admin\",\"Job\",\"{id}\",\"Edición\",\"Title\",\"Revisión del \"\"servidor\"\", línea 2\",\"Año nuevo\"", lines[1]);
@@ -245,6 +247,19 @@ public class ChangeLogApiTests
         Assert.Contains($",\"'{title}\"\r\n", csv);
         Assert.DoesNotContain($",\"{title}\"", csv);
     }
+
+    // A spreadsheet that splits by semicolons starts a cell after each one, and after a tab or a line break;
+    // the quotes at the start of a cell are eaten.
+    [Theory]
+    [InlineData("printer;=1+1;", "printer;'=1+1;")]
+    [InlineData("a;+1;-2;@b", "a;'+1;'-2;'@b")]
+    [InlineData("a\t=1+1", "a\t'=1+1")]
+    [InlineData("a;\"=1+1\"", "a;\"\"'=1+1\"\"")]
+    [InlineData("a\n=1+1", "a\n'=1+1")]
+    [InlineData("a\r\n-1", "a\r\n'-1")]
+    [InlineData("5-3=2; a - b", "5-3=2; a - b")]
+    public void A_value_that_would_be_a_formula_once_split_is_written_as_text(string value, string expected) =>
+        Assert.Equal($"\"{expected}\"", Osme.Host.ChangeLogApi.Cell(value));
 
     [Fact]
     public async Task The_view_shows_the_hundred_newest_and_filters_by_document_and_dates_and_the_export_brings_everything_that_matches()

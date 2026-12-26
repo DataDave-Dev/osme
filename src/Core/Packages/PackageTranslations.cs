@@ -63,6 +63,7 @@ public sealed class PackageTranslations
         return false;
     }
 
+    /// <exception cref="InvalidDataException">One of its files is not a JSON object of texts; it says which one and where.</exception>
     public static PackageTranslations Load(Assembly assembly)
     {
         var byLanguage = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
@@ -79,9 +80,14 @@ public sealed class PackageTranslations
             if (lang is null) continue;
             using var stream = assembly.GetManifestResourceStream(resourceName);
             if (stream is null) continue;
-            var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(stream);
-            if (dict is not null)
-                byLanguage[lang] = dict;
+            try
+            {
+                byLanguage[lang] = JsonSerializer.Deserialize<Dictionary<string, string>>(stream) ?? throw new JsonException("It is null.");
+            }
+            catch (JsonException unreadable)
+            {
+                throw new InvalidDataException($"locales/{lang}.json cannot be read: {unreadable.Message}", unreadable);
+            }
         }
         return byLanguage.Count == 0 ? Empty : new PackageTranslations(byLanguage);
     }

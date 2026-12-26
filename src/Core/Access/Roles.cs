@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Osme.Core.Documents;
@@ -50,30 +51,25 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         return _translations.TryGetValue(pkg, out var tr) ? tr.Get(lang, $"roles.{roleKey}.label", storedName) : storedName;
     }
 
-    private bool MatchesAnyFactoryTranslation(string? origin, string candidate)
+    /// <summary>The names a factory role is shown by, one for each language its package brings.</summary>
+    private IEnumerable<string> FactoryNames(string origin)
     {
-        if (string.IsNullOrEmpty(origin)) return false;
         var dot = origin.IndexOf('.');
-        if (dot <= 0) return false;
-        var pkg = origin[..dot];
-        var roleKey = origin[(dot + 1)..];
-        if (!_translations.TryGetValue(pkg, out var tr)) return false;
-        return tr.AllTranslationsOf($"roles.{roleKey}.label")
-            .Any(t => string.Equals(t, candidate, StringComparison.OrdinalIgnoreCase));
+        return dot > 0 && _translations.TryGetValue(origin[..dot], out var tr) ? tr.AllTranslationsOf($"roles.{origin[(dot + 1)..]}.label") : [];
     }
 
     private async Task<bool> HasFactoryNameConflictAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, string name, Guid? excludeId, CancellationToken cancel)
     {
         await using var cmd = new NpgsqlCommand(
-            "SELECT origin FROM core.role WHERE origin IS NOT NULL AND NOT is_system AND NOT is_renamed"
+            "SELECT origin FROM core.role WHERE origin IS NOT NULL AND NOT is_renamed"
             + (excludeId is null ? "" : " AND id <> $1"),
             connection, transaction);
         if (excludeId is { } id) cmd.Parameters.AddWithValue(id);
         await using var reader = await cmd.ExecuteReaderAsync(cancel);
         while (await reader.ReadAsync(cancel))
         {
-            if (MatchesAnyFactoryTranslation(reader.GetString(0), name)) return true;
+            if (FactoryNames(reader.GetString(0)).Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
         }
         return false;
     }
@@ -87,21 +83,29 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
         await using var transaction = await connection.BeginTransactionAsync(cancel);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock($1)", cancel, SeedLock);
+        IReadOnlyList<FactoryRole> factories = [.. factoryRoles];
+        await EnsureIsRenamedAsync(connection, transaction, factories, cancel);
 
-        foreach (var factory in factoryRoles)
+        async Task<bool> IsAnyTakenAsync(IEnumerable<string> names)
         {
-            if (await ExistsAsync(connection, transaction, "SELECT 1 FROM core.role WHERE origin = $1", cancel, factory.Origin))
-            {
-                await ExecuteAsync(connection, transaction,
-                    "UPDATE core.role SET is_renamed = true WHERE origin = $1 AND NOT is_system AND NOT is_renamed AND name <> $2",
-                    cancel, factory.Origin, factory.Label);
-                continue;
-            }
+            foreach (var name in names)
+                if (await IsNameTakenAsync(connection, transaction, name, null, cancel)
+                    || await HasFactoryNameConflictAsync(connection, transaction, name, null, cancel)) return true;
+            return false;
+        }
 
-            // A name is never repeated: when the label is taken, the role arrives with its package in brackets.
+        foreach (var factory in factories)
+        {
+            if (await ExistsAsync(connection, transaction, "SELECT 1 FROM core.role WHERE origin = $1", cancel, factory.Origin)) continue;
+
+            // A name is never repeated, in any language: when one of its names is taken, the role arrives with its package in brackets.
             var name = factory.Label;
-            for (var attempt = 1; await IsNameTakenAsync(connection, transaction, name, null, cancel); attempt++)
+            var isTaken = await IsAnyTakenAsync([factory.Label, .. FactoryNames(factory.Origin)]);
+            for (var attempt = 1; isTaken; attempt++)
+            {
                 name = attempt == 1 ? $"{factory.Label} ({factory.Package})" : $"{factory.Label} ({factory.Package} {attempt})";
+                isTaken = await IsAnyTakenAsync([name]);
+            }
 
             var now = clock.GetUtcNow();
             var id = Guid.CreateVersion7(now);
@@ -115,13 +119,31 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
                 logger.LogInformation("Created factory role {Origin} as '{Name}'", factory.Origin, name);
             else
                 logger.LogWarning(
-                    "Created factory role {Origin} as '{Name}': the name '{Label}' was already taken", factory.Origin, name, factory.Label);
+                    "Created factory role {Origin} as '{Name}': the name '{Label}', or its translation, was already taken", factory.Origin, name, factory.Label);
         }
 
         await transaction.CommitAsync(cancel);
     }
 
-    /// <summary>Every role, active or not, by name.</summary>
+    /// <summary>
+    /// An installation of before change 0-4-1 gains is_renamed, and with it, that once, which factory
+    /// roles the customer had renamed: the ones not named as their package declares. One whose package
+    /// is not loaded counts as renamed, so a name of the customer is never hidden behind a translation.
+    /// </summary>
+    private static async Task EnsureIsRenamedAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, IEnumerable<FactoryRole> factoryRoles, CancellationToken cancel)
+    {
+        if (await ExistsAsync(connection, transaction,
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'core' AND table_name = 'role' AND column_name = 'is_renamed'", cancel))
+            return;
+        await ExecuteAsync(connection, transaction, "ALTER TABLE core.role ADD COLUMN is_renamed boolean NOT NULL DEFAULT false", cancel);
+        await ExecuteAsync(connection, transaction, "UPDATE core.role SET is_renamed = true WHERE origin IS NOT NULL AND NOT is_system", cancel);
+        foreach (var factory in factoryRoles)
+            await ExecuteAsync(connection, transaction,
+                "UPDATE core.role SET is_renamed = false WHERE origin = $1 AND name = $2", cancel, factory.Origin, factory.Label);
+    }
+
+    /// <summary>Every role, active or not, by the name it is shown by.</summary>
     public async Task<IReadOnlyList<Role>> ListAsync(CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
@@ -131,7 +153,7 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
     public async Task<RoleChange> CreateAsync(
         string name, IReadOnlyList<Grant> permissions, Guid? by, CancellationToken cancel = default, string lang = PackageTranslations.Spanish)
     {
-        name = name.Trim();
+        name = Clean(name);
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
         await using var transaction = await connection.BeginTransactionAsync(cancel);
 
@@ -167,7 +189,7 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         Guid id, string? name, IReadOnlyList<Grant>? permissions, bool? isActive, Guid? by, CancellationToken cancel = default,
         string lang = PackageTranslations.Spanish)
     {
-        name = name?.Trim();
+        name = name is null ? null : Clean(name);
         await using var connection = await dataSource.OpenConnectionAsync(cancel);
         await using var transaction = await connection.BeginTransactionAsync(cancel);
 
@@ -186,8 +208,9 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         }
         if (isSystem) return new RoleChange(RoleChangeStatus.SystemRole, null, []);
 
-        if (name is not null && !currentIsRenamed && currentOrigin is not null
-            && (name == currentName || MatchesAnyFactoryTranslation(currentOrigin, name)))
+        // The name it already has is no change, nor is the one of an untouched factory role in any of its languages.
+        if (name is not null
+            && (name == currentName || (!currentIsRenamed && currentOrigin is not null && FactoryNames(currentOrigin).Contains(name))))
         {
             name = null;
         }
@@ -234,14 +257,18 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         return new RoleChange(RoleChangeStatus.Done, role, []);
     }
 
+    // Like a value of a catalog, single spaces inside; but what nobody sees, a line break too, is left for the check to refuse.
+    private static string Clean(string name) =>
+        DocumentModelBuilder.HasUnseen(name.Trim()) ? name.Trim() : DocumentModelBuilder.CleanName(name);
+
     private static async Task CheckNameAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, List<FieldError> errors, string name, Guid? self,
         CancellationToken cancel)
     {
         if (name.Length == 0) errors.Add(new FieldError("name", DocumentValidator.Required));
         else if (name.Length > NameMaxLength) errors.Add(new FieldError("name", DocumentValidator.TooLong, MaxLength: NameMaxLength));
-        // A name is one line: it is written to the log of the server and shown in lists.
-        else if (name.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029')) errors.Add(new FieldError("name", DocumentValidator.InvalidFormat));
+        // A name is one line, and all of it is seen: it is written to the log of the server and shown in lists.
+        else if (DocumentModelBuilder.HasUnseen(name)) errors.Add(new FieldError("name", DocumentValidator.InvalidFormat));
         else if (await IsNameTakenAsync(connection, transaction, name, self, cancel)) errors.Add(new FieldError("name", "taken"));
     }
 
@@ -295,7 +322,7 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
         var roles = new List<Role>();
         await using (var list = new NpgsqlCommand("""
             SELECT id, name, is_active, is_system, origin, is_renamed FROM core.role
-            WHERE $1::uuid IS NULL OR id = $1 ORDER BY lower(name)
+            WHERE $1::uuid IS NULL OR id = $1
             """, connection, transaction))
         {
             list.Parameters.AddWithValue((object?)only ?? DBNull.Value);
@@ -313,7 +340,7 @@ public sealed class Roles(NpgsqlDataSource dataSource, PermissionCatalog catalog
                     isSystem ? catalog.All : granted.GetValueOrDefault(id) ?? []));
             }
         }
-        return roles;
+        return [.. roles.OrderBy(r => r.Name, StringComparer.Create(CultureInfo.GetCultureInfo(lang), ignoreCase: true))];
     }
 
     private static async Task InsertGrantsAsync(

@@ -1,83 +1,129 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace Osme.Tests;
 
 public sealed class TranslationApiTests
 {
-    private static async Task<(HttpStatusCode Status, JsonElement Body)> GetWithLang(HttpClient client, string url, string lang)
+    private static Task<(HttpStatusCode Status, JsonElement Body)> GetWithLang(HttpClient client, string url, string lang) =>
+        ApiTests.Send(client, HttpMethod.Get, url, lang: lang);
+
+    private static async Task<JsonElement> DataAsync(HttpClient client, string url, string lang)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.AcceptLanguage.ParseAdd(lang);
-        using var response = await client.SendAsync(request);
-        return (response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>());
+        var (status, body) = await GetWithLang(client, url, lang);
+        Assert.Equal(HttpStatusCode.OK, status);
+        return body.GetProperty("data");
     }
+
+    /// <summary>The labels of a list as "key: label", in the order they come.</summary>
+    private static string[] Labels(JsonElement owner, string list, params string[] key) =>
+        [.. owner.GetProperty(list).EnumerateArray().Select(item =>
+            $"{string.Join('>', key.Select(k => item.GetProperty(k).GetString()))}: {item.GetProperty("label").GetString()}")];
+
+    private static JsonElement Field(JsonElement document, string name) =>
+        document.GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("name").GetString() == name);
+
+    private static (string?, string?, string?) Names(JsonElement document) =>
+        (document.GetProperty("label").GetString(), document.GetProperty("pluralLabel").GetString(), document.GetProperty("description").GetString());
 
     [Fact]
     public async Task Packages_and_permissions_are_delivered_in_the_requested_language()
     {
         await using var database = await TestDatabase.CreateAsync();
         await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
-
         var admin = await app.AdministratorAsync();
 
-        // Unauthenticated
-        var (unauthStatus, _) = await GetWithLang(app.CreateClient(), "/api/packages", "en");
-        Assert.Equal(HttpStatusCode.Unauthorized, unauthStatus);
+        foreach (var (lang, package, priority) in new[] { ("en", "IT Desk", "Priority"), ("es", "TI interno", "Prioridad") })
+        {
+            Assert.Contains($"itdesk: {package}", (await DataAsync(admin, "/api/packages", lang)).EnumerateArray()
+                .Select(p => $"{p.GetProperty("name").GetString()}: {p.GetProperty("label").GetString()}"));
+            var granted = (await DataAsync(admin, "/api/permissions", lang)).GetProperty("packages").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "itdesk");
+            Assert.Equal(package, granted.GetProperty("label").GetString());
+            Assert.Equal([$"itdesk.priority: {priority}", "itdesk.ticket: Ticket"], Labels(granted, "documents", "key").Order());
 
-        var (pkgStatus, pkgBody) = await GetWithLang(admin, "/api/packages", "en");
-        Assert.Equal(HttpStatusCode.OK, pkgStatus);
-        var itdeskPkg = pkgBody.GetProperty("data").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "itdesk");
-        Assert.Equal("IT Desk", itdeskPkg.GetProperty("label").GetString());
-
-        var (permStatus, permBody) = await GetWithLang(admin, "/api/permissions", "en");
-        Assert.Equal(HttpStatusCode.OK, permStatus);
-        var permPkg = permBody.GetProperty("data").GetProperty("packages").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "itdesk");
-        Assert.Equal("IT Desk", permPkg.GetProperty("label").GetString());
-        var ticketPerm = permPkg.GetProperty("documents").EnumerateArray().Single(d => d.GetProperty("key").GetString() == "itdesk.ticket");
-        Assert.Equal("Ticket", ticketPerm.GetProperty("label").GetString());
-
-        // Unauthenticated
-        var (permUnauthStatus, _) = await GetWithLang(app.CreateClient(), "/api/permissions", "en");
-        Assert.Equal(HttpStatusCode.Unauthorized, permUnauthStatus);
+            // Without a session nothing is told, in no language.
+            foreach (var url in new[] { "/api/packages", "/api/permissions" })
+            {
+                var (status, body) = await GetWithLang(app.CreateClient(), url, lang);
+                Assert.Equal(HttpStatusCode.Unauthorized, status);
+                Assert.Equal(JsonValueKind.Null, body.GetProperty("data").ValueKind);
+            }
+        }
     }
 
     [Fact]
-    public async Task Document_metadata_is_delivered_in_the_requested_language_keeping_internal_keys()
+    public async Task A_document_is_described_whole_in_english_keeping_its_internal_keys()
     {
         await using var database = await TestDatabase.CreateAsync();
         await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
         var admin = await app.AdministratorAsync();
 
-        var (metaStatus, metaBody) = await GetWithLang(admin, "/api/meta/itdesk.ticket", "en");
-        Assert.Equal(HttpStatusCode.OK, metaStatus);
-        var data = metaBody.GetProperty("data");
-        Assert.Equal("Ticket", data.GetProperty("label").GetString());
-        Assert.Equal("Tickets", data.GetProperty("pluralLabel").GetString());
-        Assert.Equal("Requests submitted to IT.", data.GetProperty("description").GetString());
+        var ticket = await DataAsync(admin, "/api/meta/itdesk.ticket", "en");
+        Assert.Equal(("Ticket", "Tickets", "Requests submitted to IT."), Names(ticket));
+        Assert.Equal(
+            ["assignee_id: Assigned to", "created_at: Created at", "description: Description", "priority_id: Priority", "solution: Solution", "status: Status", "title: Title"],
+            Labels(ticket, "fields", "name").Order());
+        Assert.Equal(["open: Open", "in_progress: In progress", "resolved: Resolved", "closed: Closed"], Labels(ticket, "states", "value"));
+        Assert.Equal(
+            ["in_progress>resolved: Resolve", "open>in_progress: Start", "resolved>closed: Close", "resolved>in_progress: Reopen"],
+            Labels(ticket, "transitions", "from", "to").Order());
 
-        var fields = data.GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("name").GetString()!);
-        Assert.Equal("Title", fields["title"].GetProperty("label").GetString());
-        Assert.Equal("Created at", fields["created_at"].GetProperty("label").GetString());
-        Assert.Equal("Status", fields["status"].GetProperty("label").GetString());
+        var priority = await DataAsync(admin, "/api/meta/itdesk.priority", "en");
+        Assert.Equal(("Priority", "Priorities", "How soon a ticket needs attention."), Names(priority));
+        Assert.Superset(new HashSet<string> { "name: Name", "tone: Tone" }, Labels(priority, "fields", "name").ToHashSet());
+        Assert.Equal(["neutral: Neutral", "info: Info", "success: Good", "warning: Warning", "danger: Urgent"], Labels(Field(priority, "tone"), "options", "value"));
+    }
 
-        var states = data.GetProperty("states").EnumerateArray().ToDictionary(s => s.GetProperty("value").GetString()!);
-        Assert.Equal("In progress", states["in_progress"].GetProperty("label").GetString());
+    [Fact]
+    public async Task A_document_is_described_whole_in_spanish()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
+        var admin = await app.AdministratorAsync();
 
-        var transitions = data.GetProperty("transitions").EnumerateArray().ToList();
-        Assert.Contains(transitions, t => t.GetProperty("from").GetString() == "open" && t.GetProperty("to").GetString() == "in_progress" && t.GetProperty("label").GetString() == "Start");
+        var ticket = await DataAsync(admin, "/api/meta/itdesk.ticket", "es");
 
-        // Catalog metadata in English
-        var (prioStatus, prioBody) = await GetWithLang(admin, "/api/meta/itdesk.priority", "en");
-        Assert.Equal(HttpStatusCode.OK, prioStatus);
-        var prioData = prioBody.GetProperty("data");
-        Assert.Equal("Priorities", prioData.GetProperty("pluralLabel").GetString());
-        var prioFields = prioData.GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("name").GetString()!);
-        Assert.Equal("Name", prioFields["name"].GetProperty("label").GetString());
-        Assert.Equal("Tone", prioFields["tone"].GetProperty("label").GetString());
-        var toneOptions = prioFields["tone"].GetProperty("options").EnumerateArray().ToDictionary(o => o.GetProperty("value").GetString()!);
-        Assert.Equal("Warning", toneOptions["warning"].GetProperty("label").GetString());
+        Assert.Equal("Ticket", ticket.GetProperty("label").GetString());
+        Assert.Equal(
+            ["assignee_id: Asignado a", "created_at: Fecha de alta", "description: Descripción", "priority_id: Prioridad", "solution: Solución", "status: Estado", "title: Título"],
+            Labels(ticket, "fields", "name").Order());
+        Assert.Equal(["open: Abierto", "in_progress: En proceso", "resolved: Resuelto", "closed: Cerrado"], Labels(ticket, "states", "value"));
+    }
+
+    [Fact]
+    public async Task A_new_package_with_its_texts_is_seen_in_english_without_touching_the_core()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = new OsmeApp(database.ConnectionString, Repo.PolyglotPackages);
+        var admin = await app.AdministratorAsync();
+
+        var installed = await DataAsync(admin, "/api/packages", "en");
+        Assert.Contains(installed.EnumerateArray(), p => p.GetProperty("label").GetString() == "Polyglot EN");
+        var notice = await DataAsync(admin, "/api/meta/polyglot.notice", "en");
+        Assert.Equal(("Notice", "Notices", "What is told."), Names(notice));
+        Assert.Superset(new HashSet<string> { "subject: Subject", "rush: Rush", "status: Status" }, Labels(notice, "fields", "name").ToHashSet());
+        Assert.Equal(["calm: Calm", "rush: In a rush"], Labels(Field(notice, "rush"), "options", "value"));
+        Assert.Equal(["written: Written", "sent: Sent"], Labels(notice, "states", "value"));
+        Assert.Equal(["written>sent: Send"], Labels(notice, "transitions", "from", "to"));
+    }
+
+    [Fact]
+    public async Task A_package_only_in_english_is_seen_in_english_by_whoever_uses_spanish_and_the_rest_in_spanish()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = new OsmeApp(database.ConnectionString, Repo.PolyglotPackages);
+        var admin = await app.AdministratorAsync();
+
+        var installed = (await DataAsync(admin, "/api/packages", "es")).EnumerateArray().Select(p => p.GetProperty("label").GetString()).ToList();
+        Assert.Contains("Fruit shop", installed);
+        Assert.Contains("Políglota ES", installed);
+        var fruit = await DataAsync(admin, "/api/meta/anglo.fruit", "es");
+        Assert.Equal(("Fruit", "Fruits", "What is sold today."), Names(fruit));
+        // What the core puts in every document stays in Spanish.
+        Assert.Superset(new HashSet<string> { "kind: Kind", "status: Estado", "created_at: Fecha de alta" }, Labels(fruit, "fields", "name").ToHashSet());
+        Assert.Equal(["apple: Apple", "pear: Pear"], Labels(Field(fruit, "kind"), "options", "value"));
+        Assert.Equal(["fresh: Fresh", "gone: Gone"], Labels(fruit, "states", "value"));
+        Assert.Equal(["fresh>gone: Throw away"], Labels(fruit, "transitions", "from", "to"));
     }
 }

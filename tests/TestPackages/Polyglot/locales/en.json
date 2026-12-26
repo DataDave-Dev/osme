@@ -1,5 +1,15 @@
 {
   "package.label": "Polyglot EN",
   "docs.note.label": "Note EN",
-  "docs.note.fields.title.label": "Title EN"
+  "docs.note.fields.title.label": "Title EN",
+  "docs.notice.label": "Notice",
+  "docs.notice.plural": "Notices",
+  "docs.notice.description": "What is told.",
+  "docs.notice.fields.subject.label": "Subject",
+  "docs.notice.fields.rush.label": "Rush",
+  "docs.notice.fields.rush.options.calm": "Calm",
+  "docs.notice.fields.rush.options.rush": "In a rush",
+  "docs.notice.states.written": "Written",
+  "docs.notice.states.sent": "Sent",
+  "docs.notice.transitions.written.sent": "Send"
 }

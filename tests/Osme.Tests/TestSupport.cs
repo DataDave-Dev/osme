@@ -40,6 +40,12 @@ public static class Repo
     /// <summary>Packages whose catalogs or references are badly declared: none of them may load.</summary>
     public static readonly string BadCatalogPackages = Path.Combine(Root, "artifacts", "test-packages", "bad-catalogs");
 
+    /// <summary>Packages with their own texts: polyglot, with a document in both languages and another with gaps, and anglo, only in English.</summary>
+    public static readonly string PolyglotPackages = Path.Combine(Root, "artifacts", "test-packages", "polyglot");
+
+    /// <summary>A package (garbled) whose texts cannot be read: it must not load.</summary>
+    public static readonly string BadTranslationPackages = Path.Combine(Root, "artifacts", "test-packages", "bad-translations");
+
     private static readonly Lazy<string> Mixed = new(() =>
     {
         var folder = Directory.CreateTempSubdirectory("osme-mixed-packages-").FullName;

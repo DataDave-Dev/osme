@@ -258,7 +258,7 @@ public class UsersApiTests
         // The administrator role can be given and taken like any other.
         var promoted = await ApiTests.Send(server.Administrator, Patch, $"{Users}/{id}",
             new { roles = new[] { await server.RoleIdAsync("core.administrator"), await server.RoleIdAsync("Solicitante") } });
-        Assert.Equal(["Solicitante", "core.administrator"], RolesOf(promoted.Body.GetProperty("data")));
+        Assert.Equal(["Administrador", "Solicitante"], RolesOf(promoted.Body.GetProperty("data")));
         Assert.Equal(HttpStatusCode.OK, (await ApiTests.Send(browser, HttpMethod.Get, Users)).Status);
     }
 
@@ -680,7 +680,7 @@ public class UsersApiTests
         });
 
         Assert.Equal(HttpStatusCode.Created, created.Status);
-        Assert.Equal(["core.administrator"], RolesOf(created.Body.GetProperty("data")));
+        Assert.Equal(["Administrador"], RolesOf(created.Body.GetProperty("data")));
         Assert.Contains(server.App.Log.Entries, e =>
             e.Level == LogLevel.Warning && e.Message.Contains("keeper gave the administrator role to newboss"));
     }
@@ -786,7 +786,8 @@ public class UsersApiTests
         await ApiTests.Send(server.Administrator, Patch, $"{Users}/{id}", new { is_active = false });
         await ApiTests.Send(server.Administrator, Patch, $"{Users}/{id}", new { is_active = true });
         await ApiTests.Send(server.Administrator, HttpMethod.Post, Roles, new { name = "Watcher", permissions = Array.Empty<object>() });
-        await ApiTests.Send(server.Administrator, Patch, $"{Roles}/{await server.RoleIdAsync("Solicitante")}", new { name = "TicketRequester" });
+        var (watcher, requester) = (await server.RoleIdAsync("Watcher"), await server.RoleIdAsync("Solicitante"));
+        await ApiTests.Send(server.Administrator, Patch, $"{Roles}/{requester}", new { name = "TicketRequester" });
         await ApiTests.Send(server.Administrator, Patch, Settings, new { allow_multiple_sessions = false });
         await ApiTests.Send(server.Administrator, HttpMethod.Delete, Session);
 
@@ -803,8 +804,8 @@ public class UsersApiTests
         Assert.Contains("Warning: Access: admin gave the administrator role to mlopez", log);
         Assert.Contains("Information: Access: admin deactivated account mlopez", log);
         Assert.Contains("Information: Access: admin reactivated account mlopez", log);
-        Assert.Contains("Information: Access: admin created role 'Watcher'", log);
-        Assert.Contains("Information: Access: admin changed role 'TicketRequester'", log);
+        Assert.Contains($"Information: Access: admin created role 'Watcher' ({watcher})", log);
+        Assert.Contains($"Information: Access: admin changed role 'TicketRequester' ({requester})", log);
         Assert.Contains("Information: Access: admin set allow_multiple_sessions to false", log);
         Assert.Contains("Information: Access: signed out admin", log);
 

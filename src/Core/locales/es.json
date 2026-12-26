@@ -9,7 +9,6 @@
   "catalog.position": "Lugar",
   "boolean.yes": "Sí",
   "boolean.no": "No",
-  "changelog.col.date": "Fecha",
   "changelog.col.date_tz": "Fecha ({tz})",
   "changelog.col.account": "Cuenta",
   "changelog.col.document": "Documento",

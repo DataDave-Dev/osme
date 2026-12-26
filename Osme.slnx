@@ -18,6 +18,9 @@
   <Folder Name="/tests/TestPackages/Alpha/">
     <Project Path="tests/TestPackages/Alpha/Osme.TestPackages.Alpha.csproj" />
   </Folder>
+  <Folder Name="/tests/TestPackages/Anglo/">
+    <Project Path="tests/TestPackages/Anglo/Osme.TestPackages.Anglo.csproj" />
+  </Folder>
   <Folder Name="/tests/TestPackages/Beta/">
     <Project Path="tests/TestPackages/Beta/Osme.TestPackages.Beta.csproj" />
   </Folder>
@@ -35,6 +38,9 @@
   </Folder>
   <Folder Name="/tests/TestPackages/Gamma/">
     <Project Path="tests/TestPackages/Gamma/Osme.TestPackages.Gamma.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/Garbled/">
+    <Project Path="tests/TestPackages/Garbled/Osme.TestPackages.Garbled.csproj" />
   </Folder>
   <Folder Name="/tests/TestPackages/MuteCommenter/">
     <Project Path="tests/TestPackages/MuteCommenter/Osme.TestPackages.MuteCommenter.csproj" />
@@ -56,6 +62,9 @@
   </Folder>
   <Folder Name="/tests/TestPackages/StagedShelf/">
     <Project Path="tests/TestPackages/StagedShelf/Osme.TestPackages.StagedShelf.csproj" />
+  </Folder>
+  <Folder Name="/tests/TestPackages/Polyglot/">
+    <Project Path="tests/TestPackages/Polyglot/Osme.TestPackages.Polyglot.csproj" />
   </Folder>
   <Folder Name="/tests/TestPackages/Shelf/">
     <Project Path="tests/TestPackages/Shelf/Osme.TestPackages.Shelf.csproj" />

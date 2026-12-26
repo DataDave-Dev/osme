@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Osme.Core.Access;
 using Osme.Core.Documents;
 
@@ -11,7 +12,7 @@ namespace Osme.Host;
 /// whether the account can read it or not, and their export for whoever also has that permission
 /// (change 0-3-1, decisions 7, 8, 15.9 and 15.10). Nothing here changes the log.
 /// </summary>
-public sealed class ChangeLogApi(
+public sealed partial class ChangeLogApi(
     ChangeLog log, IReadOnlyDictionary<string, DocumentDescription> documents, Accounts accounts, DocumentStore store, TimeProvider clock,
     Translations? translations = null)
 {
@@ -19,11 +20,16 @@ public sealed class ChangeLogApi(
     /// What an identifier in the log is shown as: the name of an account, or of a value of a
     /// catalog. Never the identifier itself where a name is known.
     /// </summary>
-    public async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(CancellationToken cancel, string lang = Osme.Core.Packages.PackageTranslations.Spanish)
+    public async Task<LogNames> NamesAsync(CancellationToken cancel, string lang = Osme.Core.Packages.PackageTranslations.Spanish)
     {
         var names = new Dictionary<Guid, string>(await accounts.NamesAsync(cancel));
-        foreach (var (id, name) in await store.ValueNamesAsync(documents.Values.Where(d => d.IsCatalog), cancel, lang)) names[id] = name;
-        return names;
+        var untouched = new HashSet<Guid>();
+        foreach (var (id, value) in await store.ValueNamesAsync(documents.Values.Where(d => d.IsCatalog), cancel, lang))
+        {
+            names[id] = value.Name;
+            if (value.IsUntouched) untouched.Add(id);
+        }
+        return new LogNames(names, untouched);
     }
 
     /// <summary>How many changes the screen shows; to see more one filters or exports.</summary>
@@ -32,23 +38,34 @@ public sealed class ChangeLogApi(
     private string CoreText(string lang, string key, string fallback) =>
         translations?.Core.Get(lang, key, fallback) ?? fallback;
 
+    // The names of the IANA list, one way each: the platform keeps in memory every spelling it finds.
+    [GeneratedRegex(@"\A[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}\z")]
+    private static partial Regex TimeZoneName();
+
     private static TimeZoneInfo ResolveTimeZone(HttpRequest request, out string tzLabel)
     {
-        var raw = request.Query["tz"].FirstOrDefault();
-        if (!string.IsNullOrWhiteSpace(raw) && TimeZoneInfo.TryFindSystemTimeZoneById(raw.Trim(), out var found))
+        var raw = request.Query["tz"].ToString();
+        if (TimeZoneName().IsMatch(raw) && TimeZoneInfo.TryFindSystemTimeZoneById(raw, out var found))
         {
-            tzLabel = raw.Trim();
+            tzLabel = found.Id;
             return found;
         }
         var local = TimeZoneInfo.Local;
-        var offset = local.GetUtcOffset(DateTimeOffset.UtcNow);
-        tzLabel = $"UTC{(offset >= TimeSpan.Zero ? "+" : "-")}{offset:hh\\:mm}";
+        // By its name, which holds all year; its difference today is not the one of half the rows where the clocks change.
+        if (local.HasIanaId) tzLabel = local.Id;
+        else if (TimeZoneInfo.TryConvertWindowsIdToIanaId(local.Id, out var iana)) tzLabel = iana;
+        else
+        {
+            var offset = local.GetUtcOffset(DateTimeOffset.UtcNow);
+            tzLabel = $"UTC{(offset >= TimeSpan.Zero ? "+" : "-")}{offset:hh\\:mm}";
+        }
         return local;
     }
 
-    private string[] TranslatedColumns(string lang) =>
+    /// <summary>The headings of both exports; the one of the date says the time zone it is in.</summary>
+    private string[] TranslatedColumns(string lang, string tzLabel) =>
     [
-        CoreText(lang, "changelog.col.date", "Fecha"),
+        CoreText(lang, "changelog.col.date_tz", "Fecha ({tz})").Replace("{tz}", tzLabel),
         CoreText(lang, "changelog.col.account", "Cuenta"),
         CoreText(lang, "changelog.col.document", "Documento"),
         CoreText(lang, "changelog.col.record", "Registro"),
@@ -119,11 +136,11 @@ public sealed class ChangeLogApi(
             if (!TryFilter(context.Request, out var filter, out var errors)) return Api.Invalid(errors);
 
             var lang = RequestLanguage.Resolve(context.Request);
-            var tz = ResolveTimeZone(context.Request, out _);
+            var tz = ResolveTimeZone(context.Request, out var tzLabel);
             var now = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), tz);
             var fileName = CoreText(lang, "changelog.export.filename", "bitacora");
             var name = $"{fileName}-{now:yyyy-MM-dd}.csv";
-            return Results.Stream(output => WriteCsvAsync(output, filter, lang, tz, context.RequestAborted), "text/csv; charset=utf-8", name);
+            return Results.Stream(output => WriteCsvAsync(output, filter, lang, tz, tzLabel, context.RequestAborted), "text/csv; charset=utf-8", name);
         });
 
         // The same rows as the CSV, as a formatted workbook for whoever reads them (decision 17).
@@ -142,10 +159,8 @@ public sealed class ChangeLogApi(
             var generated = CoreText(lang, "changelog.export.generated", "Generado: {date} ({tz})")
                 .Replace("{date}", now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
                 .Replace("{tz}", tzLabel);
-            var dateCol = CoreText(lang, "changelog.col.date_tz", "Fecha ({tz})").Replace("{tz}", tzLabel);
-            var cols = TranslatedColumns(lang);
             var heading = new XlsxHeading(sheetName, sheetTitle, [Filtered(filter, lang, tz), generated], Logo);
-            XlsxColumn[] columns = [.. cols.Select((header, i) => new XlsxColumn(i == 0 ? dateCol : header, Widths[i], IsDate: i == 0))];
+            XlsxColumn[] columns = [.. TranslatedColumns(lang, tzLabel).Select((header, i) => new XlsxColumn(header, Widths[i], IsDate: i == 0))];
             return Results.Stream(
                 output => Xlsx.WriteAsync(output, heading, columns, RowsAsync(filter, lang, tz, context.RequestAborted), context.RequestAborted),
                 Xlsx.ContentType, $"{fileName}-{now:yyyy-MM-dd}.xlsx");
@@ -157,7 +172,7 @@ public sealed class ChangeLogApi(
     /// each option, not their internal values. What no loaded document explains goes as it was stored.
     /// </summary>
     public IEnumerable<ShownChange> Shown(
-        ChangeLogEntry entry, IReadOnlyDictionary<Guid, string> names, string lang = Osme.Core.Packages.PackageTranslations.Spanish)
+        ChangeLogEntry entry, LogNames names, string lang = Osme.Core.Packages.PackageTranslations.Spanish)
     {
         // What the core itself writes about a conversation is no field of the document (change 0-3-3, decision 22).
         if (entry.Action == ChangeLog.Comment)
@@ -166,7 +181,7 @@ public sealed class ChangeLogApi(
                 change.New == ChangeLog.InternalNote ? CoreText(lang, "changelog.comment.internal", "Nota interna") : CoreText(lang, "changelog.comment.public", "Público")));
         if (entry.Action is ChangeLog.Attach or ChangeLog.Detach)
             return entry.Changes.Select(change => new ShownChange(
-                change.Field, CoreText(lang, "changelog.attachment.label", "Adjunto"), FileText(change.Old, change.Size), FileText(change.New, change.Size)));
+                change.Field, CoreText(lang, "changelog.attachment.label", "Adjunto"), FileText(change.Old, change.Size, lang), FileText(change.New, change.Size, lang)));
 
         var rawDocument = documents.GetValueOrDefault(entry.DocumentKey);
         var document = rawDocument is not null && translations is not null ? translations.TranslateDocument(rawDocument, lang) : rawDocument;
@@ -177,11 +192,14 @@ public sealed class ChangeLogApi(
             if (document?.IsCatalog == true && CatalogLabelKey(change.Field) is { } key)
                 return new ShownChange(change.Field, CoreText(lang, key, change.Field), YesOrNo(change.Old, lang), YesOrNo(change.New, lang));
             var field = fields?.GetValueOrDefault(change.Field);
+            // A factory value nobody renamed only ever had one name: it is told as it is shown everywhere else.
+            if (document?.IsCatalog == true && change.Field == DocumentModelBuilder.Name && names.Untouched.Contains(entry.RecordId))
+                return new ShownChange(change.Field, field?.Label ?? change.Field, change.Old, names.All[entry.RecordId]);
             // A field a reference took the place of reads as that reference does now (change 0-3-2, decision 21).
             if (field is null && document?.Fields.FirstOrDefault(f => f.Replaces == change.Field) is { } now)
                 return new ShownChange(change.Field, now.Label, Before(now, change.Old, lang), Before(now, change.New, lang));
             return new ShownChange(
-                change.Field, field?.Label ?? change.Field, Text(field, change.Old, names), Text(field, change.New, names));
+                change.Field, field?.Label ?? change.Field, Text(field, change.Old, names.All), Text(field, change.New, names.All));
         });
     }
 
@@ -220,13 +238,13 @@ public sealed class ChangeLogApi(
         : field?.Options?.FirstOrDefault(o => o.Value == value)?.Label ?? value;
 
     /// <summary>The name of a file with its size as a person reads it: "captura.png (47 KB)".</summary>
-    private static string? FileText(string? name, long? bytes) => (name, bytes) switch
+    private static string? FileText(string? name, long? bytes, string lang) => (name, bytes) switch
     {
         (null, _) => null,
         (_, null) => name,
         (_, < 1024) => $"{name} ({bytes} B)",
-        (_, < 1024 * 1024) => string.Create(CultureInfo.InvariantCulture, $"{name} ({bytes / 1024.0:0.#} KB)"),
-        _ => string.Create(CultureInfo.InvariantCulture, $"{name} ({bytes / (1024.0 * 1024):0.#} MB)"),
+        (_, < 1024 * 1024) => string.Create(CultureInfo.GetCultureInfo(lang), $"{name} ({bytes / 1024.0:#,0.#} KB)"),
+        _ => string.Create(CultureInfo.GetCultureInfo(lang), $"{name} ({bytes / (1024.0 * 1024):#,0.#} MB)"),
     };
 
     private string LabelOf(string documentKey, string lang) =>
@@ -234,11 +252,11 @@ public sealed class ChangeLogApi(
             ? translations?.DocumentLabel(d, lang) ?? d.Label
             : documentKey;
 
-    private async Task WriteCsvAsync(Stream output, ChangeLogFilter filter, string lang, TimeZoneInfo tz, CancellationToken cancel)
+    private async Task WriteCsvAsync(Stream output, ChangeLogFilter filter, string lang, TimeZoneInfo tz, string tzLabel, CancellationToken cancel)
     {
         // With the byte order mark: without it a spreadsheet reads the accents wrong.
         await using var writer = new StreamWriter(output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        await writer.WriteAsync(Row(TranslatedColumns(lang)));
+        await writer.WriteAsync(Row(TranslatedColumns(lang, tzLabel)));
         // The names are asked for once, before the log starts to be read: nothing else takes a
         // connection while the file travels.
         var names = await NamesAsync(cancel, lang);
@@ -297,12 +315,17 @@ public sealed class ChangeLogApi(
 
     private static string Row(IEnumerable<string> cells) => string.Join(',', cells.Select(Cell)) + "\r\n";
 
+    [GeneratedRegex("([;\t\r\n]\"*)(?=[=+@-])")]
+    private static partial Regex FormulaInside();
+
     /// <summary>
     /// Every cell quoted. What a spreadsheet would run as a formula gets an apostrophe in front:
-    /// these values were typed by any account and are opened by whoever audits.
+    /// these values were typed by any account and are opened by whoever audits. So does what would
+    /// start a cell if the sheet splits by semicolons or tabs: the quotes stop holding it together.
     /// </summary>
-    internal static string Cell(string value)
+    public static string Cell(string value)
     {
+        value = FormulaInside().Replace(value, "$1'");
         if (value.Length > 0 && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r') value = "'" + value;
         return "\"" + value.Replace("\"", "\"\"") + "\"";
     }
@@ -329,6 +352,12 @@ public sealed class ChangeLogApi(
         return null;
     }
 }
+
+/// <summary>
+/// What the identifiers in the log are shown as, and which of them are factory values nobody has
+/// renamed: those are named in the language of whoever reads.
+/// </summary>
+public sealed record LogNames(IReadOnlyDictionary<Guid, string> All, IReadOnlySet<Guid> Untouched);
 
 /// <summary>A changed field as it is shown: its label and the texts before and after.</summary>
 public sealed record ShownChange(string Field, string Label, string? Old, string? New);

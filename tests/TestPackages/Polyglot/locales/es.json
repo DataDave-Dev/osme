@@ -3,5 +3,15 @@
   "docs.note.label": "Nota ES",
   "docs.note.plural": "Notas ES",
   "docs.note.fields.title.label": "Título ES",
-  "docs.note.states.draft": "Borrador ES"
+  "docs.note.states.draft": "Borrador ES",
+  "docs.notice.label": "Aviso",
+  "docs.notice.plural": "Avisos",
+  "docs.notice.description": "Lo que se avisa.",
+  "docs.notice.fields.subject.label": "Asunto",
+  "docs.notice.fields.rush.label": "Urgencia",
+  "docs.notice.fields.rush.options.calm": "Tranquilo",
+  "docs.notice.fields.rush.options.rush": "Corre prisa",
+  "docs.notice.states.written": "Escrito",
+  "docs.notice.states.sent": "Enviado",
+  "docs.notice.transitions.written.sent": "Enviar"
 }

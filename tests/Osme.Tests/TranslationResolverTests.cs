@@ -7,13 +7,10 @@ namespace Osme.Tests;
 
 public sealed class TranslationResolverTests
 {
-    private static string PolyglotPath => Path.GetFullPath(
-        Path.Combine(AppContext.BaseDirectory, "../../../../../artifacts/test-packages/polyglot"));
-
     [Fact]
     public void Reads_embedded_locales_and_applies_fallback_chain()
     {
-        var loaded = PackageLoader.Load(PolyglotPath, NullLogger.Instance);
+        var loaded = PackageLoader.Load(Repo.PolyglotPackages, NullLogger.Instance);
         var polyglot = loaded.Single(p => p.Manifest.Name == "polyglot");
 
         // Present in requested language
