@@ -49,7 +49,7 @@ function open(hash: string, routes: Record<string, unknown>) {
     'GET /api/meta/sample.order': () => ok(order()),
     'GET /api/docs/sample.order/1/comments': ok({ items: [], hasMore: false }),
     'GET /api/docs/sample.order/1/attachments': ok([]),
-    'GET /api/docs/sample.order/1/attachments?waiting=true': ok([]),
+    'GET /api/docs/sample.order/1/attachments?pending=true': ok([]),
     ...routes,
   })
   window.location.hash = hash
@@ -224,4 +224,165 @@ test('without an answer in the new language what was there stays, with what was 
 
   expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument()
   expect(within(screen.getByRole('main')).getByRole('textbox', { name: 'Título' })).toHaveValue('Broken printer')
+})
+
+// ---- What the screen had already said ----
+
+const kinds = (over: Partial<DocumentDescription> = {}): DocumentDescription => ({
+  key: 'sample.order', label: said('Tipo', 'Kind'), package: 'sample', canUpdate: true, catalog: { nameMaxLength: 100, toneField: null },
+  fields: [field('name', said('Nombre', 'Name'), 'text', { required: true })], ...over,
+})
+const low = (): DocumentRecord => ({ id: '1', version: 1, name: said('Baja', 'Low'), position: 1, is_active: true, is_default: false })
+const high = (): DocumentRecord => ({ id: '2', version: 1, name: said('Alta', 'High'), position: 2, is_active: true, is_default: false })
+
+test('the entrance words again, in the new language, what it had said of a sign-in', async () => {
+  serve({ 'GET /api/session': ok({ state: 'signed_out', company: { name: 'Acme' } }), 'POST /api/session': rejected('invalid_credentials') })
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Entrar' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Hay datos por corregir.')
+  await userEvent.click(screen.getByRole('button', { name: 'English' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('There are fields to fix.')
+
+  await userEvent.type(screen.getByLabelText('Username'), 'ana')
+  await userEvent.type(screen.getByLabelText('Password'), 'x')
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(await screen.findByText('Incorrect username or password.')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Español' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('El usuario o la contraseña no son correctos.')
+})
+
+test('a form that was not saved says it in the new language', async () => {
+  open('#/sample.order/new', { 'POST /api/docs/sample.order': rejected('internal') })
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Título' }), 'Broken printer')
+  await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar.')
+
+  await toEnglish()
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not save. Please try again.')
+})
+
+test('what was done to an account, and why it was refused, are said in the new language', async () => {
+  let answer: unknown = ok(person())
+  open('#/users', { 'GET /api/users': () => ok([{ ...person(), isLocked: true }]), 'PATCH /api/users/u1': () => answer })
+  const unlock = async (more: RegExp, name: string) => {
+    await userEvent.click(await screen.findByRole('button', { name: more }))
+    await userEvent.click(screen.getByRole('button', { name }))
+  }
+  await unlock(/Más acciones/, 'Desbloquear')
+  expect(await screen.findByText('Hecho.')).toBeInTheDocument()
+  await toEnglish()
+  expect(screen.getByText('Done.')).toBeInTheDocument()
+
+  answer = rejected('own_account')
+  await screen.findByRole('cell', { name: 'Technician' })
+  await unlock(/More actions/, 'Unlock')
+  expect(await screen.findByRole('alert')).toHaveTextContent('This is your own account')
+  await userEvent.click(screen.getByRole('button', { name: /Ana Admin/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Español' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Es tu propia cuenta')
+})
+
+test('the detail words again why a change was refused, with the label of the field', async () => {
+  open('#/sample.order/1', {
+    [RECORD]: () => ok(an({ outcome: 'Two coats' })),
+    'PATCH /api/docs/sample.order/1': rejected('validation', [{ field: 'status', code: 'invalid_transition', options: ['done'] }]),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Terminar' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Hecha')
+
+  await toEnglish()
+
+  await screen.findByRole('button', { name: 'Finish' })
+  expect(screen.getByRole('alert')).toHaveTextContent('Status: From its current status it can only move to: Done.')
+})
+
+test('the detail words again what was just done, for whoever hears it', async () => {
+  let stored = an({ outcome: 'Two coats' })
+  open('#/sample.order/1', { [RECORD]: () => ok(stored), 'PATCH /api/docs/sample.order/1': () => ok((stored = { ...stored, status: 'done', version: 2 })) })
+  await userEvent.click(await screen.findByRole('button', { name: 'Terminar' }))
+  expect(await screen.findByText('Estado: Hecha')).toBeInTheDocument()
+
+  await toEnglish()
+
+  expect(await screen.findByText('Status: Done')).toBeInTheDocument()
+})
+
+test('a comment that was not taken, and a file that did not go up, say why in the new language', async () => {
+  open('#/sample.order/1', {
+    [RECORD]: ok(an()),
+    'GET /api/meta/sample.order': () => ok({ ...order(), attachments: true }),
+    'POST /api/docs/sample.order/1/attachments': rejected('validation', [{ field: 'file', code: 'file_empty' }]),
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Comentar' }))
+  expect(await screen.findByText('Escribe un comentario o adjunta un archivo.')).toBeInTheDocument()
+  await userEvent.upload(within(screen.getByRole('region', { name: 'Adjuntos' })).getByLabelText('Adjuntar'), new File([], 'empty.txt'))
+  expect(await screen.findByText('El archivo está vacío.')).toBeInTheDocument()
+
+  await toEnglish()
+
+  expect(screen.getByText('Write a comment or attach a file.')).toBeInTheDocument()
+  expect(screen.getByText('The file is empty.')).toBeInTheDocument()
+})
+
+test('a catalog words again a move, naming the value as it is called now, and why an action was refused', async () => {
+  let values = () => [low(), high()]
+  open('#/sample.order', {
+    'GET /api/meta/sample.order': () => ok(kinds()),
+    'GET /api/docs/sample.order': () => ok(values()),
+    'POST /api/docs/sample.order/2/move': () => {
+      values = () => [{ ...high(), position: 1 }, { ...low(), position: 2 }]
+      return ok({ ...high(), position: 1 })
+    },
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Subir Alta' }))
+  expect(await screen.findByText('Alta subió al lugar 1.')).toBeInTheDocument()
+
+  await toEnglish()
+
+  expect(await screen.findByText('High moved to position 1.')).toBeInTheDocument()
+})
+
+test('a value says in the new language why it was not turned off, or that it was', async () => {
+  let answer: unknown = rejected('is_default')
+  let stored = low
+  open('#/sample.order/1', {
+    'GET /api/meta/sample.order': () => ok(kinds({ comments: false })),
+    [RECORD]: () => ok(stored()),
+    'POST /api/docs/sample.order/1/deactivate': () => answer,
+  })
+  await userEvent.click(await screen.findByRole('button', { name: 'Desactivar' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('marca antes otro valor')
+  await toEnglish()
+  expect(screen.getByRole('alert')).toHaveTextContent('To deactivate it, first mark another value as default.')
+
+  stored = () => ({ ...low(), version: 2, is_active: false })
+  answer = ok(stored())
+  await userEvent.click(await screen.findByRole('button', { name: 'Deactivate' }))
+  expect(await screen.findByText('Low was deactivated.')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: /Ana Admin/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Español' }))
+  expect(await screen.findByText('Baja se desactivó.')).toBeInTheDocument()
+})
+
+test('a page keeps its language although another tab changes it or nothing can be remembered', async () => {
+  open('#/sample.order/new', {})
+  await screen.findByRole('textbox', { name: 'Título' })
+  await toEnglish()
+  await screen.findByRole('textbox', { name: 'Title' })
+
+  // Another tab went back to Spanish: this one goes on in English, also in what it asks for.
+  window.localStorage.setItem('osme.language', 'es')
+  expect(getLanguage()).toBe('en')
+  window.localStorage.removeItem('osme.language')
+  expect(getLanguage()).toBe('en')
+  expect(document.documentElement.lang).toBe('en')
+})
+
+test('the title of the page is set again with the language', async () => {
+  document.title = ''
+  open('#/sample.order/new', {})
+  await screen.findByRole('textbox', { name: 'Título' })
+  await toEnglish()
+  expect(document.title).toBe('OSME')
 })

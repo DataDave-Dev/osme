@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import type { FieldDescription, FieldError } from './api'
-import { t } from './messages'
+import type { Said } from './messages'
 
 // What must be filled is asked for before anything is sent (decision 0033). The server still
 // rejects what comes empty: this only says it sooner and in its place.
@@ -44,18 +44,18 @@ export function holdBack(
   within: ParentNode | null,
   required: readonly string[],
   values: Record<string, string>,
-  mark: { setErrors: (errors: FieldError[]) => void; setProblem: (problem: string) => void },
+  mark: { setErrors: (errors: FieldError[]) => void; setProblem: (problem: Said) => void },
 ): boolean {
   const missing = missingRequired(required, values)
   if (missing.length === 0) return false
   mark.setErrors(missing)
-  mark.setProblem(t('saveRejected'))
+  mark.setProblem('saveRejected')
   focusField(within, missing[0]!.field)
   return true
 }
 
 /** What the form still has to say: its notice goes with the last mark of something left empty. */
-export function standingProblem(problem: string, errors: FieldError[], values: Record<string, string>): string {
+export function standingProblem(problem: Said, errors: FieldError[], values: Record<string, string>): Said {
   const isSettled = errors.length > 0 && errors.every((error) => error.code === REQUIRED && !isBlank(values[error.field]))
   return isSettled ? '' : problem
 }

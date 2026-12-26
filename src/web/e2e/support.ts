@@ -5,7 +5,7 @@ import { type BrowserContext, test as base, expect, type Locator, type Page } fr
 export const company = 'Acme'
 export const system = { username: 'system', password: 'Sistema-2026!' }
 export const administrator = { givenName: 'Ana', firstSurname: 'Admin', username: 'admin', password: 'Administra-2026!' }
-// access.spec.ts creates these two; the requester changes its temporary password there, the technician in its own journey.
+// access.spec.ts creates these two; the requester changes its temporary password there, the technician in language-and-phone.spec.ts.
 export const requester = { name: 'Sofía Solís', username: 'sofia.solis', temporary: 'Temporal-1234', password: 'Propia-5678!' }
 export const technician = { name: 'Tomás Téllez', username: 'tomas.tellez', temporary: 'Temporal-9876', password: 'Propia-6789!' }
 
@@ -74,8 +74,8 @@ export async function changeTemporaryPassword(page: Page, temporary: string, pas
 }
 
 /**
- * The page does not scroll sideways, nothing to be used falls outside of it and, on a phone, every
- * control is tall enough for a finger. From 768 px on, a wide table may scroll inside its card, and
+ * The page does not scroll sideways, nothing to be used falls outside of it, no text is cut and, on a phone,
+ * every control is tall enough for a finger. From 768 px on, a wide table may scroll inside its card, and
  * what is in it is reached that way; a menu that floats over it is not. The links inside a text, the
  * title of a card and the breadcrumbs are text, not controls.
  */
@@ -94,7 +94,28 @@ export async function expectFits(page: Page, where: string) {
       const card = innerWidth >= 768 && !control.closest('.menu') && control.closest('.table-scroll')
       const scrolls = card && card.scrollWidth > card.clientWidth && card.getBoundingClientRect().right <= innerWidth
       if (!scrolls && (box.left < -0.5 || box.right > innerWidth + 0.5)) found.push(name + ' goes from ' + Math.round(box.left) + ' to ' + Math.round(box.right))
-      if (innerWidth < 768 && box.height < 43.5) found.push(name + ' is ' + Math.round(box.height) + ' px tall')
+      if (innerWidth < 768 && box.height < 43.99) found.push(name + ' is ' + box.height.toFixed(1) + ' px tall')
+    }
+    // What holds a text may be wide enough for itself and still hide the end of it.
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, (one) => (one.data.trim() ? 1 : 2))
+    while (texts.nextNode()) {
+      const holder = texts.currentNode.parentElement
+      // What is typed scrolls inside its control.
+      if (holder.matches('textarea, option, script, style') || !holder.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const range = document.createRange()
+      range.selectNodeContents(texts.currentNode)
+      const text = range.getBoundingClientRect()
+      const said = '"' + texts.currentNode.data.trim().slice(0, 60) + '"'
+      let cut = text.left < -0.5 || text.right > innerWidth + 0.5
+      for (let box = holder; box && box !== document.body; box = box.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(box)
+        const edge = box.getBoundingClientRect()
+        // Only for a screen reader: it is not there for the eyes. And a wide table is reached by scrolling.
+        if (edge.width <= 1 || edge.height <= 1 || (innerWidth >= 768 && box.matches('.table-scroll'))) { cut = false; break }
+        if (overflowX !== 'visible' && (text.left < edge.left - 0.5 || text.right > edge.right + 0.5)) cut = true
+        if (/hidden|clip/.test(overflowY) && (text.top < edge.top - 0.5 || text.bottom > edge.bottom + 0.5)) cut = true
+      }
+      if (cut) found.push(said + ' is cut')
     }
     return found
   })()`)

@@ -3,7 +3,8 @@ import type { ReactNode } from 'react'
 import { useEffect } from 'react'
 import { api, type FieldDescription, type RecordValue, type Tone, type ValueReference } from './api'
 import { FieldLabel } from './forms'
-import { nameOf, t } from './messages'
+import { formatNumber } from './format'
+import { getLanguage, nameOf, t } from './messages'
 import { formatDateTime } from './records'
 import { type DrawnType, hasControl } from './required'
 import { Tag } from './ui'
@@ -152,7 +153,7 @@ export function FieldValue({ field, value }: { field: FieldDescription; value: R
   if (typeof value === 'object' && 'tone' in value) return <Toned tone={value.tone}>{value.name ?? t('nothing')}</Toned>
   // An account a field points at: who it is, by name.
   if (typeof value === 'object') return <>{nameOf(value)}</>
-  if (typeof value === 'number') return <>{value}</>
+  if (typeof value === 'number') return <>{formatNumber(value, getLanguage())}</>
   if (typeof value === 'boolean') return <>{t(value ? 'yes' : 'no')}</>
   if (field.type === 'datetime') return <time dateTime={value}>{formatDateTime(value)}</time>
   if (field.type === 'option' || field.type === 'state') {

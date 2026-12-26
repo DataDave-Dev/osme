@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { ArrowLeft, CircleCheck, CircleOff, Plus, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
-import { api, ApiFailure, type FieldError, type Grant, type PermissionCatalog, type Role } from './api'
+import { api, ApiFailure, type FieldError, type Grant, notSaved, type PermissionCatalog, type Role } from './api'
 import { FormProblem, TextField } from './forms'
-import { describeError, type MessageKey, named, t } from './messages'
+import { describeError, type MessageKey, named, type Said, t } from './messages'
 import { NEW_ROLE_PATH, rolePath, ROLES_PATH } from './paths'
 import { holdBack, standingProblem } from './required'
 import { Loaded } from './screens'
@@ -110,8 +110,8 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
   const [role, setRole] = useLoaded(initial, (next, before) => name === before?.name && setName(next?.name ?? ''))
   const [granted, setGranted] = useState<Grant[]>(initial?.permissions ?? [])
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [problem, setProblem] = useState('')
-  const [said, setSaid] = useState('')
+  const [problem, setProblem] = useState<Said>('')
+  const [said, setSaid] = useState<Said>('')
   const [sending, setSending] = useState(false)
   const [asking, setAsking] = useState(false)
 
@@ -151,13 +151,13 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
       setName(saved.name)
       setGranted(saved.permissions)
       setAsking(false)
-      setSaid(t('done'))
+      setSaid('done')
       after?.(saved)
     } catch (error) {
       const failure = error instanceof ApiFailure ? error : null
       const rejected = failure?.code === 'validation' ? failure.fields : []
       setErrors(rejected)
-      setProblem(t(failure?.code === 'system_role' ? 'systemRole' : rejected.length > 0 ? 'saveRejected' : 'saveFailed'))
+      setProblem(failure?.code === 'system_role' ? 'systemRole' : rejected.length > 0 ? 'saveRejected' : notSaved(error))
     } finally {
       setSending(false)
     }
@@ -212,7 +212,7 @@ function RoleForm({ initial, catalog }: { initial: Role | null; catalog: Permiss
         </FormProblem>
         {said && (
           <Notice tone="success" role="status">
-            {said}
+            {t(said)}
           </Notice>
         )}
 

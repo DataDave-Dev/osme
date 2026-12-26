@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { type Browser, expect, type Page } from '@playwright/test'
-import { administrator, expectFits, raiseTicket, sentToServer, test } from './support.ts'
+import { administrator, changeTemporaryPassword, expectFits, raiseTicket, sentToServer, signIn, technician, test } from './support.ts'
 
 const me = `${administrator.givenName} ${administrator.firstSurname}`
 const phones = [
@@ -62,6 +62,61 @@ test.describe('before signing in', () => {
   })
 })
 
+// One sign-in for the two widths: the server lets ten a minute through from one address. The entrance
+// is measured at both in the test above.
+test('a technician signs in from a phone and attends a ticket from start to end', async ({ page }) => {
+  test.slow()
+  await page.setViewportSize(phones[0])
+  await signIn(page, technician.username, technician.temporary)
+  await expect(page.getByLabel('Contraseña actual')).toBeVisible()
+  await expectFits(page, 'changing the temporary password')
+  await changeTemporaryPassword(page, technician.temporary, technician.password)
+  await expect(page.getByRole('heading', { name: 'Tickets' })).toBeVisible()
+
+  for (const size of phones) {
+    // With a word longer than the screen, as an address or a path pasted from elsewhere.
+    const title = `Sin señal en ${'almacén'.repeat(10)} ${Date.now()}`
+    const record = page.locator('dl.record')
+    const fits = (where: string) => expectFits(page, `${where}, ${size.width} px`)
+    await page.setViewportSize(size)
+
+    await page.goto('/#/itdesk.ticket/new')
+    await expect(page.getByLabel('Título')).toBeVisible()
+    await fits('new ticket')
+    await raiseTicket(page, title, 'El teléfono no agarra la red de la bodega desde el lunes.')
+    await fits('list')
+    await page.getByRole('link', { name: title }).click()
+    await expect(record).toContainText(title)
+    await fits('detail')
+
+    await page.getByRole('button', { name: 'Tomar' }).click()
+    await expect(record.getByText(technician.name)).toBeVisible()
+    await page.getByRole('button', { name: 'Iniciar' }).click()
+    await expect(record.getByText('En proceso')).toBeVisible()
+    const conversation = page.getByRole('region', { name: 'Conversación' })
+    await conversation.getByLabel('Comentario').fill('Voy para allá con otra antena.')
+    await conversation.getByRole('button', { name: 'Comentar' }).click()
+    await expect(conversation.locator('ol.activity > li').first()).toContainText('Voy para allá con otra antena.')
+    await fits('conversation')
+
+    await page.getByRole('button', { name: 'Resolver' }).click()
+    await page.getByLabel('Solución').fill('Se cambió la antena.')
+    await fits('solution')
+    await page.getByRole('button', { name: 'Resolver' }).click()
+    await expect(record.getByText('Resuelto')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cerrar', exact: true })).toBeVisible()
+    await fits('resolved ticket')
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click()
+    await expect(record.getByText('Cerrado')).toBeVisible()
+    await fits('closed ticket')
+  }
+
+  // The drawer has only what the account may see.
+  await page.locator('.app-header button[aria-controls="sidebar"]').click()
+  await expect(page.locator('#sidebar').getByRole('link', { name: 'Tickets' })).toBeVisible()
+  for (const closed of ['Usuarios', 'Roles', 'Ajustes de acceso', 'Bitácora']) await expect(page.locator('#sidebar').getByRole('link', { name: closed })).toHaveCount(0)
+})
+
 test.describe('with a session', () => {
   test.use({ storageState: ({ administratorState }, provide) => provide(administratorState) })
 
@@ -74,6 +129,12 @@ test.describe('with a session', () => {
   test('the language changes from the menu of the account, everywhere but in what people wrote', async ({ page }) => {
     const title = `No enciende el proyector ${Date.now()}`
     await raiseTicket(page, title, 'Se queda con la luz en naranja.')
+    await page.getByRole('link', { name: title }).click()
+    const conversation = page.getByRole('region', { name: /^(Conversación|Conversation)$/ })
+    await conversation.getByLabel('Comentario').fill('Ya probé con otro cable.')
+    await conversation.getByRole('button', { name: 'Comentar' }).click()
+    await expect(conversation.locator('ol.activity > li').first()).toContainText('Ya probé con otro cable.')
+    await page.getByRole('link', { name: 'Volver a la lista' }).click()
 
     await page.getByRole('button', { name: me }).click()
     await page.getByRole('group', { name: 'Idioma' }).getByRole('button', { name: 'English' }).click()
@@ -96,6 +157,8 @@ test.describe('with a session', () => {
     await expect(record).toContainText('Se queda con la luz en naranja.')
     await expect(record).toContainText('Description')
     await expect(page.getByRole('button', { name: 'Start' })).toBeVisible()
+    await expect(conversation.locator('ol.activity > li').first()).toContainText('Ya probé con otro cable.')
+    await expect(conversation.getByRole('button', { name: 'Comment', exact: true })).toBeVisible()
 
     // What the interface holds back and what the server refuses are both said in English.
     await page.goto('/#/itdesk.ticket/new')
@@ -104,7 +167,9 @@ test.describe('with a session', () => {
     await page.goto('/#/itdesk.priority/new')
     await page.getByLabel('Name').fill('Alta')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByLabel('Name')).toHaveAccessibleDescription(/already/i)
+    // The whole sentence: no code of the server in it, nor a word in Spanish.
+    await expect(page.getByLabel('Name')).toHaveAccessibleDescription('A value with that name already exists.')
+    await expect(page.getByRole('alert')).toHaveText(['There are fields to fix.'])
 
     // The browser remembers it, with the session still open; the export follows it.
     await page.reload()
@@ -117,43 +182,6 @@ test.describe('with a session', () => {
     await expect(page.getByRole('heading', { name: 'Bitácora' })).toBeVisible()
   })
 
-  for (const size of phones) {
-    test(`a ticket is attended from start to end on a phone of ${size.width} px`, async ({ page }) => {
-      const title = `Sin señal en el almacén ${Date.now()}`
-      const record = page.locator('dl.record')
-      const fits = (where: string) => expectFits(page, `${where}, ${size.width} px`)
-      await page.setViewportSize(size)
-      await fits('list')
-
-      await page.goto('/#/itdesk.ticket/new')
-      await expect(page.getByLabel('Título')).toBeVisible()
-      await fits('new ticket')
-      await raiseTicket(page, title, 'El teléfono no agarra la red de la bodega desde el lunes.')
-      await page.getByRole('link', { name: title }).click()
-      await expect(record).toContainText(title)
-      await fits('detail')
-
-      await page.getByRole('button', { name: 'Tomar' }).click()
-      await expect(record.getByText(me)).toBeVisible()
-      await page.getByRole('button', { name: 'Iniciar' }).click()
-      await expect(record.getByText('En proceso')).toBeVisible()
-      const conversation = page.getByRole('region', { name: 'Conversación' })
-      await conversation.getByLabel('Comentario').fill('Voy para allá con otra antena.')
-      await conversation.getByRole('button', { name: 'Comentar' }).click()
-      await expect(conversation.locator('ol.activity > li').first()).toContainText('Voy para allá con otra antena.')
-      await fits('conversation')
-
-      await page.getByRole('button', { name: 'Resolver' }).click()
-      await page.getByLabel('Solución').fill('Se cambió la antena.')
-      await fits('solution')
-      await page.getByRole('button', { name: 'Resolver' }).click()
-      await expect(record.getByText('Resuelto')).toBeVisible()
-      await page.getByRole('button', { name: 'Cerrar', exact: true }).click()
-      await expect(record.getByText('Cerrado')).toBeVisible()
-      await fits('closed ticket')
-    })
-  }
-
   test('on a phone the navigation is a drawer that searches, closes and gives the cursor back', async ({ page }) => {
     await page.setViewportSize(phones[1])
     const drawer = page.locator('#sidebar')
@@ -163,7 +191,17 @@ test.describe('with a session', () => {
     // The keyboard closes it and gets the cursor back where it was.
     await opener.click()
     await expect(drawer.getByRole('searchbox', { name: 'Buscar opción' })).toBeFocused()
+    await expect(drawer.getByRole('link')).toHaveText(['Tickets', 'Prioridades', 'Usuarios', 'Roles', 'Ajustes de acceso', 'Bitácora'])
     await expectFits(page, 'drawer')
+    // The keyboard goes round what is in it and never reaches the screen under it, which does not scroll either.
+    const focused = () => page.evaluate<boolean>("document.activeElement === document.body || document.querySelector('#sidebar').contains(document.activeElement)")
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press('Tab')
+      expect(await focused(), `Tab ${i + 1} in the drawer`).toBe(true)
+    }
+    await page.mouse.move(phones[1].width - 10, 400)
+    await page.mouse.wheel(0, 600)
+    expect(await page.evaluate<number>('scrollY')).toBe(0)
     await page.keyboard.press('Escape')
     await expect(drawer).toBeHidden()
     await expect(opener).toBeFocused()
@@ -174,13 +212,24 @@ test.describe('with a session', () => {
     await page.mouse.click(phones[1].width - 10, 400)
     await expect(drawer).toBeHidden()
 
+    // So does going back, which stays on the screen; what was searched does not wait for the next time.
+    await opener.click()
+    await drawer.getByRole('searchbox', { name: 'Buscar opción' }).fill('rol')
+    await page.goBack()
+    await expect(drawer).toBeHidden()
+    await expect(page).toHaveURL(/#\/itdesk\.ticket$/)
+    await expect(opener).toBeFocused()
+
     // It finds an option, goes to it and gets out of the way.
     await opener.click()
+    await expect(drawer.getByRole('searchbox', { name: 'Buscar opción' })).toHaveValue('')
     await drawer.getByRole('searchbox', { name: 'Buscar opción' }).fill('usu')
     await expect(drawer.getByRole('link')).toHaveText(['Usuarios'])
     await drawer.getByRole('link', { name: 'Usuarios' }).click()
     await expect(page.getByRole('heading', { name: 'Usuarios' })).toBeVisible()
     await expect(drawer).toBeHidden()
+    await page.goBack()
+    await expect(page.getByRole('heading', { name: 'Tickets' })).toBeVisible()
 
     // Without its name in sight, the button of the account still says whose it is.
     await page.getByRole('button', { name: me }).click()
@@ -259,5 +308,68 @@ test.describe('with a session', () => {
     await page.getByRole('button', { name: 'Bajar Media' }).click()
     await expect(names).toHaveText(['Baja', 'Media', 'Alta', 'Crítica'])
     await expect(page.getByRole('button', { name: 'Bajar Media' })).toBeFocused()
+  })
+
+  test('from a small phone an administrator filters and exports the change log, and edits a value and a role', async ({ page }) => {
+    await page.setViewportSize(phones[0])
+    const fits = (where: string) => expectFits(page, `${where}, ${phones[0].width} px`)
+
+    await page.goto('/#/change-log')
+    await page.getByLabel('Documento').selectOption({ label: 'Prioridad' })
+    await expect(page.locator('tbody td[data-label="Documento"]').first()).toHaveText('Prioridad')
+    await expect(page.locator('tbody td[data-label="Documento"]').filter({ hasText: 'Ticket' })).toHaveCount(0)
+    await fits('change log filtered by document')
+    const saving = page.waitForEvent('download')
+    await page.getByRole('link', { name: 'Exportar CSV' }).click()
+    expect((await saving).suggestedFilename()).toMatch(/^bitacora-.*\.csv$/)
+
+    // A value is edited and left as it was: ticket.spec.ts reads the catalog later.
+    await page.goto('/#/itdesk.priority')
+    await page.getByRole('link', { name: 'Crítica' }).click()
+    await page.getByRole('link', { name: 'Editar' }).click()
+    for (const name of ['Urgente', 'Crítica']) {
+      await page.getByLabel('Nombre').fill(name)
+      await fits('editing a value')
+      await page.getByRole('button', { name: 'Guardar' }).click()
+      await expect(page.locator('dl.record')).toContainText(name)
+      await fits('value')
+      if (name === 'Urgente') await page.getByRole('link', { name: 'Editar' }).click()
+    }
+
+    await page.goto('/#/roles')
+    await page.getByRole('link', { name: 'Consulta de tickets' }).click()
+    const history = page.getByRole('checkbox', { name: /^Ticket: Ver el historial|^Ticket: .*historial/i })
+    await history.check()
+    await fits('editing a role')
+    await page.getByRole('button', { name: 'Guardar' }).click()
+    await expect(page.getByRole('status')).toBeVisible()
+    await page.reload()
+    await expect(history).toBeChecked()
+  })
+
+  test('the calendar of a date fits wherever its field is, and is used by touch and by keyboard', async ({ page }) => {
+    await page.goto('/#/change-log')
+    const calendar = page.getByRole('dialog', { name: 'Hasta' })
+    const opener = page.getByRole('button', { name: /Hasta/ })
+    for (const width of [320, 390, 768, 780, 796, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const end of ['Desde', 'Hasta']) {
+        await page.getByRole('button', { name: new RegExp(end) }).click()
+        await expect(page.getByRole('dialog', { name: end })).toBeVisible()
+        await expectFits(page, `calendar of ${end}, ${width} px`)
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog', { name: end })).toBeHidden()
+      }
+    }
+
+    await opener.click()
+    const today = calendar.locator('[aria-current="date"]')
+    await expect(today).toBeFocused()
+    await page.keyboard.press('PageDown')
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Enter')
+    await expect(calendar).toBeHidden()
+    await expect(opener).toBeFocused()
+    await expect(page.getByLabel('Hasta', { exact: true })).toHaveValue(/^\d{2}\/\d{2}\/\d{4}$/)
   })
 })

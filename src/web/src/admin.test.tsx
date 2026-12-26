@@ -91,7 +91,7 @@ test('each row offers to edit and a menu with what fits its state; the own accou
   open('#/users', { 'GET /api/users': ok([me, user(), locked, inactive]) })
   await screen.findAllByRole('row')
 
-  expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Usuario', 'Nombre', 'Roles', 'Estado', 'Acciones'])
+  expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Usuario', 'Nombre completo', 'Roles', 'Estado', 'Acciones'])
   expect(within(rowOf('admin')).getByText('Tu cuenta')).toBeInTheDocument()
   expect(within(rowOf('admin')).queryByRole('button')).not.toBeInTheDocument()
   expect(within(rowOf('admin')).queryByRole('link', { name: /Editar/ })).not.toBeInTheDocument()

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { ChevronDown, KeyRound, LogOut, PanelLeft, Search, X } from 'lucide-react'
-import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
+import { type MouseEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react'
 import type { SignedIn } from './api'
 import osmeLogoDark from './brand/osme-logo-dark.svg'
 import { type Language, nameOf, t, useLanguage } from './messages'
@@ -115,6 +115,8 @@ function AccountMenu({ account, onSignOut }: { account: SignedIn; onSignOut: () 
                 onClick={() => {
                   changeLanguage(code)
                   setOpen(false)
+                  // The one that was pressed goes away with the menu.
+                  button.current?.focus()
                 }}
               >
                 {t(code === 'es' ? 'languageSpanish' : 'languageEnglish')}
@@ -155,15 +157,34 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
 
   useEffect(() => {
     if (!drawerOpen) return
-    drawerSearch.current?.focus()
+    const opener = menuButton.current
+    const close = () => setDrawerOpen(false)
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setDrawerOpen(false)
-      menuButton.current?.focus()
+      if (event.key === 'Escape') close()
     }
+    drawerSearch.current?.focus()
+    // An entry of its own in the history: going back closes the drawer and not the screen under it.
+    window.history.pushState({ drawer: true }, '')
+    window.addEventListener('popstate', close)
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('popstate', close)
+      document.removeEventListener('keydown', onKey)
+      setQuery('')
+      opener?.focus()
+      // Closed by any other means, that entry has nothing left to close.
+      if ((window.history.state as { drawer?: boolean } | null)?.drawer) window.history.back()
+    }
   }, [drawerOpen])
+
+  /** An option chosen in the drawer takes the place of its entry in the history. */
+  function chooseFromDrawer(event: MouseEvent<HTMLElement>) {
+    const link = (event.target as HTMLElement).closest('a')
+    if (!drawerOpen || !link || event.ctrlKey || event.metaKey || event.shiftKey) return
+    event.preventDefault()
+    if (link.href !== window.location.href) window.location.replace(link.href)
+    setDrawerOpen(false)
+  }
 
   const update = (next: Remembered) => {
     setState(next)
@@ -193,7 +214,8 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
 
   return (
     <div className="frame">
-      <header className="app-header">
+      {/* With the drawer open, it is all there is: the rest is out of reach until it closes. */}
+      <header className="app-header" inert={drawerOpen}>
         {module?.hasLogo ? (
           <img className="logo" src={`/api/packages/${encodeURIComponent(module.name)}/logo-dark`} alt={module.label} />
         ) : (
@@ -208,10 +230,7 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
           aria-expanded={isMobile ? drawerOpen : sidebarShown}
           aria-controls="sidebar"
           onClick={() => {
-            if (isMobile) {
-              setDrawerOpen(!drawerOpen)
-              return
-            }
+            if (isMobile) return setDrawerOpen(true)
             // While searching the sidebar is in sight whatever is remembered, and the button says "hide":
             // it does so, by emptying the search and leaving the sidebar hidden.
             if (wanted !== '') {
@@ -244,9 +263,7 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
           aria-label={t('mainNavigation')}
           aria-hidden={(isMobile ? drawerOpen : sidebarShown) ? undefined : true}
           inert={!(isMobile ? drawerOpen : sidebarShown)}
-          onClick={(e) => {
-            if ((e.target as HTMLElement).closest('a')) setDrawerOpen(false)
-          }}
+          onClick={chooseFromDrawer}
         >
           {drawerOpen && (
             <div className="drawer-head">
@@ -268,10 +285,7 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
                 type="button"
                 className="icon drawer-close"
                 aria-label={t('closeMenu')}
-                onClick={() => {
-                  setDrawerOpen(false)
-                  menuButton.current?.focus()
-                }}
+                onClick={() => setDrawerOpen(false)}
               >
                 <X aria-hidden="true" size={18} />
               </button>
@@ -329,7 +343,7 @@ export function Frame({ account, groups, section, detail, nested, onSignOut, chi
           })}
         </nav>
 
-        <div className="frame-main">
+        <div className="frame-main" inert={drawerOpen}>
           <main>
             {currentItem && (
               <nav className="crumbs" aria-label={t('breadcrumbs')}>

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { Plus } from 'lucide-react'
 import { type FormEvent, useRef, useState } from 'react'
-import { api, ApiFailure, type DocumentDescription, type DocumentRecord, type FieldError, type ValueReference } from './api'
+import { api, ApiFailure, type DocumentDescription, type DocumentRecord, type FieldError, notSaved, type ValueReference } from './api'
 import { CatalogTable } from './catalog'
 import { FieldInput, FieldValue } from './fields'
 import { Loading } from './loading'
-import { describeError, t } from './messages'
+import { describeError, type Said, t } from './messages'
 import { listPath, newPath, recordPath } from './paths'
 import { isFinal, statusOf, textOf } from './records'
 import { focusField, hasControl, holdBack, isBlank, standing, standingProblem } from './required'
@@ -168,7 +168,7 @@ function DocumentForm({ document, record: latest, onReload }: DocumentFormProps)
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((field) => [field.name, stored(field)])))
   const drawn = fields.filter(hasControl)
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<Said>('')
   const [isStale, setIsStale] = useState(false)
   const [saving, setSaving] = useState(false)
   // The reference fields whose values are still on their way: nothing is sent until they arrive or fail.
@@ -211,7 +211,7 @@ function DocumentForm({ document, record: latest, onReload }: DocumentFormProps)
       setErrors(rejected)
       // Somebody else changed it: nothing is saved nor thrown away until the person decides.
       setIsStale(failure?.code === 'conflict')
-      setProblem(failure?.code === 'conflict' ? '' : t(failure?.code === 'final' ? 'finalState' : rejected.length > 0 ? 'saveRejected' : 'saveFailed'))
+      setProblem(failure?.code === 'conflict' ? '' : failure?.code === 'final' ? 'finalState' : rejected.length > 0 ? 'saveRejected' : notSaved(error))
       sending.current = false
       setSaving(false)
       const first = rejected.find((e) => drawn.some((field) => field.name === e.field))
@@ -239,7 +239,7 @@ function DocumentForm({ document, record: latest, onReload }: DocumentFormProps)
         )}
         {said && (
           <Notice tone="danger" role="alert" className="form-problem">
-            <p>{said}</p>
+            <p>{t(said)}</p>
             {orphans.map((error) => {
               const field = fields.find((known) => known.name === error.field)
               const reason = describeError(error, field)

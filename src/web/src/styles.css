@@ -1458,6 +1458,7 @@ fieldset {
 
 .record dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .long-text {
@@ -2335,6 +2336,11 @@ select,
   box-shadow: var(--shadow-lift);
 }
 
+.date-popover.end {
+  left: auto;
+  right: 0;
+}
+
 .date-head {
   display: flex;
   align-items: center;
@@ -2347,7 +2353,11 @@ select,
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
-  text-transform: capitalize;
+}
+
+/* Only its first letter: in Spanish the rest of a date goes in lower case. */
+.date-head strong::first-letter {
+  text-transform: uppercase;
 }
 
 .date-head .icon {
@@ -2399,12 +2409,12 @@ select,
   color: var(--ink-faint);
 }
 
-.date-grid button[data-today='true'] {
+.date-grid button[aria-current='date'] {
   box-shadow: inset 0 0 0 1px var(--teal);
   font-weight: 600;
 }
 
-.date-grid button[data-selected='true'] {
+.date-grid button[aria-pressed='true'] {
   background: var(--petrol);
   color: #ffffff;
   font-weight: 600;
@@ -2485,8 +2495,28 @@ select,
   .sidebar .group-title,
   .sidebar li a,
   .row-actions .button,
-  .row-actions button {
+  .row-actions button,
+  .date-popover button {
     min-height: var(--control);
+  }
+
+  /* As wide as its field, and with room at its right for a button as wide as a finger. */
+  .date-popover {
+    width: 100%;
+  }
+
+  .date-toggle,
+  .date-popover .icon {
+    width: var(--control);
+    height: var(--control);
+  }
+
+  .date-toggle {
+    right: 0;
+  }
+
+  .date-control input {
+    padding-right: var(--control);
   }
 
   .app-header button.icon,
@@ -2519,6 +2549,7 @@ select,
     visibility: hidden;
     transition: transform 0.2s ease, visibility 0.2s ease;
     overflow-y: auto;
+    overscroll-behavior: contain;
     background: var(--surface);
   }
 
@@ -2542,6 +2573,11 @@ select,
       pointer-events: auto;
       visibility: visible;
     }
+  }
+
+  /* The screen under the drawer stays where it was. */
+  body:has(.frame-body.drawer-open) {
+    overflow: hidden;
   }
 
   .drawer-head {
@@ -2626,6 +2662,8 @@ select,
   /* A card: what the record is on top and, under it, each value beside the label of its column. */
   .table-scroll td {
     display: block;
+    /* A long word breaks before it makes the page wider. */
+    overflow-wrap: anywhere;
     padding: 6px 0;
     border: 0;
     height: auto;
@@ -2637,7 +2675,6 @@ select,
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     gap: 2px 12px;
     align-items: baseline;
-    overflow-wrap: anywhere;
   }
 
   .table-scroll td[data-label]::before {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { type FormEvent, useRef, useState } from 'react'
-import { ApiFailure, type FieldError } from './api'
-import { type MessageKey, t } from './messages'
+import { ApiFailure, type FieldError, notSaved } from './api'
+import type { MessageKey, Said } from './messages'
 import { focusField, onlyMissing } from './required'
 
 /**
@@ -15,7 +15,7 @@ export function useSubmit<T>(
   sentences: Partial<Record<string, MessageKey>> = {},
 ) {
   const [errors, setErrors] = useState<FieldError[]>([])
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState<Said>('')
   const [sending, setSending] = useState(false)
   // State updates wait for a render; the ref closes the door within the same tick.
   const busy = useRef(false)
@@ -24,7 +24,7 @@ export function useSubmit<T>(
   /** Stops before sending, with what the interface found by itself. */
   function refuse(found: FieldError[]) {
     setErrors(found)
-    setProblem(t('saveRejected'))
+    setProblem('saveRejected')
     focusFirst(found)
   }
 
@@ -54,7 +54,7 @@ export function useSubmit<T>(
       const rejected = failure?.code === 'validation' ? failure.fields : []
       const sentence = failure && sentences[failure.code]
       setErrors(rejected)
-      setProblem(t(sentence ?? (rejected.length > 0 ? 'saveRejected' : 'saveFailed')))
+      setProblem(sentence ?? (rejected.length > 0 ? 'saveRejected' : notSaved(error)))
       focusFirst(rejected)
     } finally {
       busy.current = false

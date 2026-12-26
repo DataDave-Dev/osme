@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import App from './App'
 import { account, frame, grants, ok, record, request, sampleModule, serve, signedOut } from './test-helpers'
 
@@ -434,18 +434,116 @@ test('top bar places logo and module before the sidebar toggle button', async ()
   expect(children.indexOf('icon')).toBeLessThan(children.indexOf('search'))
 })
 
-test('mobile drawer closes with Escape and returns focus to menu button', async () => {
+test('the language in sight is marked in the menu of the account, and choosing one leaves the cursor on its button', async () => {
   serve({ ...frame(), ...screens })
   open('#/sample.request')
   await screen.findByRole('cell', { name: 'Only' })
+  const languages = () => within(screen.getByRole('group', { name: /Idioma|Language/ })).getAllByRole('button').map((one) => [one.textContent, one.getAttribute('aria-pressed')])
 
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
-  window.dispatchEvent(new Event('resize'))
-  await userEvent.click(screen.getByRole('button', { name: /Mostrar el menú|Ocultar el menú/i }))
-  const closeBtn = screen.getByRole('button', { name: 'Cerrar navegación' })
-  expect(closeBtn).toBeInTheDocument()
-  await userEvent.keyboard('{Escape}')
-  expect(screen.queryByRole('button', { name: 'Cerrar navegación' })).not.toBeInTheDocument()
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
-  window.dispatchEvent(new Event('resize'))
+  await openAccount()
+  expect(languages()).toEqual([['Español', 'true'], ['English', 'false']])
+  await userEvent.click(screen.getByRole('button', { name: 'English' }))
+
+  expect(screen.getByRole('button', { name: 'Ana Admin' })).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  expect(languages()).toEqual([['Español', 'false'], ['English', 'true']])
+})
+
+// ---- On a phone the sidebar is a drawer over the screen ----
+
+describe('on a phone', () => {
+  const width = (value: number) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value })
+    fireEvent(window, new Event('resize'))
+  }
+  beforeEach(() => width(390))
+  afterEach(() => width(1024))
+
+  const opener = () => screen.getByRole('button', { name: 'Mostrar el menú' })
+  const search = () => within(sidebar()).getByRole('searchbox', { name: 'Buscar opción' })
+  const isClosed = () => expect(document.getElementById('sidebar')).toHaveAttribute('inert')
+
+  async function openDrawer(signedIn = account()) {
+    serve({ ...frame(signedIn), ...screens, 'GET /api/users': ok([]) })
+    open('#/sample.request')
+    await screen.findByRole('cell', { name: 'Only' })
+    await userEvent.click(opener())
+  }
+
+  test('the drawer takes the cursor and leaves the rest out of reach; Escape closes it and gives the cursor back', async () => {
+    await openDrawer()
+
+    expect(search()).toHaveFocus()
+    // Out of reach of the keyboard and of a screen reader: the Tab key has nowhere else in the page to go.
+    expect(document.querySelector('.app-header')).toHaveAttribute('inert')
+    expect(document.querySelector('.frame-main')).toHaveAttribute('inert')
+
+    await userEvent.keyboard('{Escape}')
+    isClosed()
+    expect(document.querySelector('.app-header')).not.toHaveAttribute('inert')
+    expect(document.querySelector('.frame-main')).not.toHaveAttribute('inert')
+    expect(opener()).toHaveFocus()
+  })
+
+  test('what was searched is gone the next time the drawer opens', async () => {
+    await openDrawer()
+    await userEvent.type(search(), 'usu')
+    expect(options()).toEqual(['Usuarios'])
+
+    await userEvent.click(within(sidebar()).getByRole('button', { name: 'Cerrar navegación' }))
+    isClosed()
+    await userEvent.click(opener())
+
+    expect(search()).toHaveValue('')
+    expect(options()).toHaveLength(4)
+  })
+
+  test('going back closes the drawer and stays on the screen', async () => {
+    await openDrawer()
+
+    window.history.back()
+
+    await waitFor(isClosed)
+    expect(window.location.hash).toBe('#/sample.request')
+    expect(opener()).toHaveFocus()
+  })
+
+  test('an option of the drawer takes its place in the history: going back leads to the screen of before', async () => {
+    await openDrawer()
+
+    await userEvent.click(within(sidebar()).getByRole('link', { name: 'Usuarios' }))
+    expect(await screen.findByRole('heading', { name: 'Usuarios' })).toBeInTheDocument()
+    isClosed()
+
+    window.history.back()
+    await waitFor(() => expect(window.location.hash).toBe('#/sample.request'))
+  })
+
+  test('a drawer that was closed leaves nothing in the history', async () => {
+    await openDrawer()
+    const state = () => (window.history.state as { drawer?: boolean } | null)?.drawer === true
+    expect(state()).toBe(true)
+
+    await userEvent.keyboard('{Escape}')
+
+    await waitFor(() => expect(state()).toBe(false))
+    expect(window.location.hash).toBe('#/sample.request')
+  })
+
+  test('the drawer has only what the account may see', async () => {
+    await openDrawer(account({ isAdministrator: false, permissions: grants('sample.request.read:own') }))
+
+    expect(options()).toEqual(['Request'])
+    expect(within(sidebar()).queryByText('Acceso')).not.toBeInTheDocument()
+  })
+
+  test('on a wider window it is a sidebar again, and nothing is left out of reach', async () => {
+    await openDrawer()
+
+    width(1024)
+
+    expect(document.querySelector('.app-header')).not.toHaveAttribute('inert')
+    expect(document.querySelector('.frame-main')).not.toHaveAttribute('inert')
+    expect(options()).toHaveLength(4)
+  })
 })

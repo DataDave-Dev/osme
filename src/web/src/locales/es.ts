@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: LGPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
 export const es = {
   appName: 'OSME',
@@ -327,6 +327,9 @@ export const es = {
   'error.name_taken': 'Ya existe un valor con ese nombre.',
   'error.inactive': 'Ese valor está desactivado. Elige otro.',
   'error.not_found_reference': 'Ese valor no existe en el catálogo.',
+  'error.no_such_date': 'Esa fecha no existe. Escríbela como {format}.',
+  'error.date_before': 'Elige una fecha del {date} en adelante.',
+  'error.date_after': 'Elige una fecha hasta el {date}.',
   'error.other': 'El valor no es válido.',
   languageLabel: 'Idioma',
   languageSpanish: 'Español',

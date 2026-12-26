@@ -3,8 +3,9 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
 import App from './App'
-import { frame, ok, record, rejected, request, serve } from './test-helpers'
+import { account, frame, grants, ok, record, rejected, request, serve } from './test-helpers'
 import type { DocumentDescription } from './api'
+import { setLanguage } from './messages'
 
 const DESCRIPTION = 'GET /api/meta/sample.request'
 const LIST = 'GET /api/docs/sample.request'
@@ -271,4 +272,28 @@ test('a record opens with all its fields, and one that does not exist says so', 
   window.location.hash = '#/sample.request/9'
   expect(await screen.findByRole('alert')).toHaveTextContent('No se encontró')
   expect(screen.getByRole('alert')).toHaveClass('screen-message', 'warning')
+})
+
+test('a refusal for lack of permission is said in the language in sight, without its code', async () => {
+  setLanguage('en')
+  const visitor = account({ isAdministrator: false, permissions: grants('sample.request.read') })
+  serve({ ...base, ...frame(visitor), [LIST]: ok([record('1', 'Only')]) })
+  open('#/sample.request/new')
+
+  const refused = await screen.findByRole('alert')
+  expect(refused).toHaveTextContent(/^Your account does not have permission for this\.$/)
+})
+
+test('a permission lost with the form open is said in the language in sight, and what was typed stays', async () => {
+  setLanguage('en')
+  serve({ ...base, [LIST]: ok([]), [CREATE]: rejected('forbidden') })
+  open('#/sample.request/new')
+  await userEvent.type(await screen.findByLabelText('Subject'), 'Sin luz')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  const refused = await screen.findByRole('alert')
+  expect(refused).toHaveTextContent('Your account does not have permission for this.')
+  expect(refused).not.toHaveTextContent(/forbidden|permiso/)
+  expect(screen.getByLabelText('Subject')).toHaveValue('Sin luz')
 })

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 import { expect } from '@playwright/test'
 import { takeTemporarySystemPassword } from './server-output.ts'
-import { administrator, company, confirmReview, raiseTicket, REQUIRED, requester, sentToServer, signIn, signOut, system, technician, test } from './support.ts'
+import { administrator, company, confirmReview, expectFits, raiseTicket, REQUIRED, requester, sentToServer, signIn, signOut, system, technician, test } from './support.ts'
 
 // Runs first (files go in alphabetical order, one at a time): it is the one that does the initial
 // setup on the empty database, and what follows signs in with the administrator it leaves.
@@ -50,6 +50,17 @@ test('from an empty installation to a requester who only sees their own tickets'
   expect(sent).toEqual([])
   await page.getByLabel('Apellido paterno').fill(administrator.firstSurname)
   await page.getByRole('button', { name: 'Siguiente' }).click()
+  // On a narrow window the list of steps takes no room, and whoever does not see the screen still knows them.
+  const desk = page.viewportSize()!
+  const steps = page.getByRole('list', { name: 'Pasos' })
+  await expect(steps).toBeVisible()
+  for (const size of [{ width: 819, height: 900 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(size)
+    await expect(steps).toBeHidden()
+    await expect(page.getByText('Paso actual: Acceso. Pasos completados: Empresa, Tu cuenta.')).toBeAttached()
+    await expectFits(page, `third step of the setup, ${size.width} px`)
+  }
+  await page.setViewportSize(desk)
   await page.getByLabel('Usuario', { exact: true }).fill(administrator.username)
   await page.getByLabel('Contraseña', { exact: true }).fill(administrator.password)
   await page.getByLabel('Repetir contraseña').fill(administrator.password)
@@ -120,7 +131,7 @@ test('from an empty installation to a requester who only sees their own tickets'
   await page.getByRole('button', { name: 'Siguiente' }).click()
   await confirmReview(page, 'Crear cuenta', page.getByRole('heading', { name: 'Cuenta creada' }))
 
-  // And a technician, who attends the tickets of everyone: its journey is in ticket-conversation.spec.ts.
+  // And a technician, who attends the tickets of everyone: its journey is in language-and-phone.spec.ts.
   await page.getByRole('button', { name: 'Crear otra cuenta' }).click()
   await page.getByLabel('Nombre', { exact: true }).fill('Tomás')
   await page.getByLabel('Apellido paterno').fill('Téllez')
@@ -221,11 +232,15 @@ test('the entrance remembers the username only when asked, and never the passwor
   expect(await remembered()).toBeNull()
 })
 
-test('the application asks nothing of any server but its own', async ({ page, baseURL }) => {
+test('the application asks nothing of any server but its own', async ({ page, baseURL, administratorState }) => {
   const asked: string[] = []
   page.on('request', (request) => asked.push(request.url()))
 
-  await signIn(page, administrator.username, administrator.password)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible()
+  // The session every file starts from, instead of one more sign-in of the ten a minute.
+  await page.context().addCookies(administratorState.cookies)
+  await page.reload()
   await expect(page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'Usuarios' })).toBeVisible()
   await page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name: 'Usuarios' }).click()
   await expect(page.getByRole('heading', { name: 'Usuarios' })).toBeVisible()

@@ -311,6 +311,10 @@ export class ApiFailure extends Error {
   }
 }
 
+/** What to say of a save that did not happen and points at no field: a permission that is not there, or that it failed. */
+export const notSaved = (error: unknown): 'forbidden' | 'saveFailed' =>
+  error instanceof ApiFailure && error.code === 'forbidden' ? 'forbidden' : 'saveFailed'
+
 export const UNREACHABLE = 'unreachable'
 
 /** Fired when the server says the session is gone, or that something else must happen before anything. */

@@ -45,7 +45,8 @@ export function CatalogTable({ document, stored, onReload }: CatalogTableProps) 
   const [values, setValues] = useLoaded(stored)
   const [problem, setProblem] = useState<CatalogProblem | null>(null)
   const [sending, setSending] = useState(false)
-  const [said, setSaid] = useState({ text: '', n: 0 })
+  // Which value moved and where to: its name is the one it has when it is said, in the language in sight.
+  const [said, setSaid] = useState<{ key: 'movedUp' | 'movedDown'; id: string; position: number; n: number } | null>(null)
   // The button that was used, to give it the cursor back once the rows are in their new order.
   const [used, setUsed] = useState<{ id: string; direction: 'up' | 'down'; n: number } | null>(null)
   const table = useRef<HTMLTableElement>(null)
@@ -60,6 +61,7 @@ export function CatalogTable({ document, stored, onReload }: CatalogTableProps) 
 
   const columns = document.fields.filter((field) => field.inList)
   const canMove = document.canUpdate === true
+  const movedValue = said && values.find((value) => value.id === said.id)
 
   // The buttons are never disabled, only said to be busy: a move that fails leaves the cursor where it was.
   async function move(value: DocumentRecord, direction: 'up' | 'down') {
@@ -74,7 +76,7 @@ export function CatalogTable({ document, stored, onReload }: CatalogTableProps) 
       const again = await api.list(document.key).catch(() => null)
       if (again === null) return onReload()
       setValues(again)
-      setSaid((before) => ({ text: t(direction === 'up' ? 'movedUp' : 'movedDown', { name: nameOf(value), n: Number(moved.position) }), n: before.n + 1 }))
+      setSaid((before) => ({ key: direction === 'up' ? 'movedUp' : 'movedDown', id: value.id, position: Number(moved.position), n: (before?.n ?? 0) + 1 }))
       setUsed((before) => ({ id: value.id, direction, n: (before?.n ?? 0) + 1 }))
     } catch (error) {
       setProblem(catalogProblemOf(error))
@@ -87,11 +89,11 @@ export function CatalogTable({ document, stored, onReload }: CatalogTableProps) 
   return (
     <>
       <p role="status" className="visually-hidden">
-        {said.text && <span key={said.n}>{said.text}</span>}
+        {movedValue && <span key={said!.n}>{t(said!.key, { name: nameOf(movedValue), n: said!.position })}</span>}
       </p>
       {problem && (
         <Notice tone={problem.kind === 'failed' ? 'danger' : 'warning'} role="alert">
-          <p>{problem.kind === 'failed' ? problem.reason : t('changedElsewhere')}</p>
+          <p>{t(problem.kind === 'failed' ? problem.reason : 'changedElsewhere')}</p>
           {problem.kind === 'conflict' && (
             <button type="button" onClick={onReload}>
               {t('reload')}
@@ -174,7 +176,7 @@ interface CatalogActionsProps {
   value: DocumentRecord
   disabled: boolean
   /** Sends the action; the detail keeps what comes back and says what went through. */
-  onAct: (action: CatalogAction, done: string) => void
+  onAct: (action: CatalogAction, done: MessageKey) => void
 }
 
 /**
@@ -182,7 +184,7 @@ interface CatalogActionsProps {
  * active one that is not the default, to be turned off or made the default. Never to be deleted.
  */
 export function CatalogActions({ value, disabled, onAct }: CatalogActionsProps) {
-  const act = (action: CatalogAction) => onAct(action, t(DONE[action], { name: nameOf(value) }))
+  const act = (action: CatalogAction) => onAct(action, DONE[action])
   if (value.is_active === false)
     return (
       <button type="button" disabled={disabled} onClick={() => act('activate')}>
