@@ -184,8 +184,10 @@ public class AttachmentsTests
             SELECT string_agg(column_name, ',' ORDER BY column_name)
             FROM information_schema.columns WHERE table_schema = 'core' AND table_name = 'attachment'
             """);
+        // PostgreSQL 18 also lists every NOT NULL here, as type 'n'; earlier versions do not.
         var constraints = await server.Database.ScalarAsync<string>("""
-            SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint WHERE conrelid = 'core.attachment'::regclass
+            SELECT string_agg(conname, ',' ORDER BY conname) FROM pg_constraint
+            WHERE conrelid = 'core.attachment'::regclass AND contype <> 'n'
             """);
         var indexes = await server.Database.ScalarAsync<string>("""
             SELECT string_agg(indexname, ',' ORDER BY indexname) FROM pg_indexes WHERE schemaname = 'core' AND tablename = 'attachment'
