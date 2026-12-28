@@ -31,9 +31,10 @@ CheckSame 'every rule holds' 'done' (Get-Content -Raw "$tried\checks.txt")
 Write-Output '--- When it must not install'
 # With a layer that keeps Windows from asking for an administrator, to see what the installer does without one.
 Copy-Item $installer C:\Users\Public\osme-setup.exe
-$said = Invoke-AsGuest "set __COMPAT_LAYER=RunAsInvoker&& start /wait C:\Users\Public\osme-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /LANG=en /LOG=C:\Users\Public\guest.log"
-if (-not (Test-Path C:\Users\Public\guest.log)) { throw "The installer did not even start: $said" }
-Check 'without an administrator, it says so' ((Get-Content -Raw C:\Users\Public\guest.log) -match 'administrator')
+Write-Output "a picture of the desktop before anything: $(try { Save-Desktop 'desktop'; 'yes' } catch { "$_" })"
+$said = Invoke-AsGuest "set __COMPAT_LAYER=RunAsInvoker&& C:\Users\Public\osme-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /LANG=en /LOG=C:\Users\Public\guest.log"
+if (-not (Wait-Until { Test-Path C:\Users\Public\guest.log } 30)) { throw "The installer did not even start: $said" }
+Check 'without an administrator, it says so' (Wait-Until { (Get-Content -Raw C:\Users\Public\guest.log) -match 'administrator' } 30)
 Check 'and nothing changed' (-not (Test-Path $program) -and -not (Test-Path $data) -and -not (Get-Service OSME* -ErrorAction Ignore))
 Invoke-AsGuest "mkdir $data&& echo mine> $data\mine.txt" | Out-Null
 Invoke-Setup $installer 'foreign-folder' -Expected 1
@@ -216,7 +217,7 @@ $shown = Install-WithScreens 'es' @('Acepto el acuerdo', 'Siguiente', 'Siguiente
 Check 'it says that others cannot get in from a public network' ($shown.Text -match 'Windows tiene esta red como p')
 Check 'and opens the browser' (Wait-Until { Get-CimInstance Win32_Process | Where-Object CommandLine -match 'https://localhost:5080' })
 Start-Sleep 10
-Save-Screen 'es-browser'
+try { Save-Desktop 'es-browser' } catch { Write-Output "no picture of the browser: $_" }
 Check 'the password it showed works' (Send (New-Session) Post /api/session @{ username = 'system'; password = $shown.Password }).ok
 
 Remove-Osme

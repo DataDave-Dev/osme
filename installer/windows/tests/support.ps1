@@ -88,7 +88,8 @@ function Invoke-AsGuest($Command) {
     $run = Start-Process cmd.exe -ArgumentList "/c set TEMP=C:\Users\Public&& set TMP=C:\Users\Public&& $Command" -Credential $guest -WorkingDirectory C:\ -PassThru `
         -RedirectStandardOutput "$tried\guest.out" -RedirectStandardError "$tried\guest.err"
     if (-not $run.WaitForExit(60000)) {
-        Save-Screen 'guest-left-waiting'
+        Write-Host "Left waiting: $Command"
+        try { Save-Desktop 'guest-left-waiting' } catch { Write-Host "No picture of it: $_" }
         taskkill.exe /T /F /PID $run.Id | Out-Null
         $run.WaitForExit()
     }
@@ -112,6 +113,8 @@ using System.Text;
 
 public sealed record Control(IntPtr Handle, string Kind, string Text, bool IsEnabled);
 
+public struct Edges { public int Left, Top, Right, Bottom; }
+
 public static class Screens
 {
     delegate bool Each(IntPtr window, IntPtr extra);
@@ -120,6 +123,8 @@ public static class Screens
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Edges edges);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr canvas, uint how);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr size, StringBuilder text);
@@ -133,18 +138,26 @@ public static class Screens
         return new Control(window, kind.ToString(), text.ToString().Replace("&", ""), IsWindowEnabled(window));
     }
 
-    /// <summary>What can be seen in the windows Inno Setup has open.</summary>
-    public static List<Control> Shown()
+    /// <summary>The windows Inno Setup has open.</summary>
+    public static List<IntPtr> Wizards()
     {
-        var found = new List<Control>();
+        var found = new List<IntPtr>();
         EnumWindows((window, _) =>
         {
             var kind = new StringBuilder(256);
             GetClassName(window, kind, 256);
-            if (kind.ToString() == "TWizardForm" && IsWindowVisible(window))
-                EnumChildWindows(window, (child, _) => { if (IsWindowVisible(child)) found.Add(Look(child)); return true; }, 0);
+            if (kind.ToString() == "TWizardForm" && IsWindowVisible(window)) found.Add(window);
             return true;
         }, 0);
+        return found;
+    }
+
+    /// <summary>What can be seen in them.</summary>
+    public static List<Control> Shown()
+    {
+        var found = new List<Control>();
+        foreach (var window in Wizards())
+            EnumChildWindows(window, (child, _) => { if (IsWindowVisible(child)) found.Add(Look(child)); return true; }, 0);
         return found;
     }
 
@@ -169,6 +182,20 @@ function Push-Button($Text) {
 function Save-Screen($Name, $Button) {
     if ($Button) { Wait-Button $Button }
     Start-Sleep 1
+    # The window draws itself, so it does not matter whether there is a desktop to look at.
+    foreach ($window in [Screens]::Wizards()) {
+        $edges = [Edges]::new()
+        [Screens]::GetWindowRect($window, [ref] $edges) | Out-Null
+        $image = [System.Drawing.Bitmap]::new($edges.Right - $edges.Left, $edges.Bottom - $edges.Top)
+        $canvas = [System.Drawing.Graphics]::FromImage($image)
+        $handle = $canvas.GetHdc()
+        [Screens]::PrintWindow($window, $handle, 2) | Out-Null # 2: PW_RENDERFULLCONTENT
+        $canvas.ReleaseHdc($handle)
+        $image.Save("$tried\$Name.png")
+    }
+}
+
+function Save-Desktop($Name) {
     $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size
     $image = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
     [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $size)
