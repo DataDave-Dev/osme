@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Xml.Linq;
 using Osme.Core.Access;
@@ -16,15 +18,20 @@ public class InstalledServerTests
 {
     private sealed record Run(int ExitCode, string Output, string Error);
 
-    private static async Task<Run> RunAsync(params string[] arguments)
+    private static ProcessStartInfo TheProgram(params string[] arguments)
     {
         var start = new ProcessStartInfo("dotnet") { RedirectStandardError = true, RedirectStandardOutput = true };
         start.ArgumentList.Add(typeof(Program).Assembly.Location);
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        // What the settings file says wins over a variable of the machine: this one leads nowhere.
+        // What the settings file says wins over the variables of the machine: these lead nowhere.
         start.Environment["OSME_DB"] = "Host=127.0.0.1;Port=1;Database=wrong;Username=wrong;Timeout=2";
+        start.Environment["Osme__Port"] = "1";
+        return start;
+    }
 
-        using var process = Process.Start(start)!;
+    private static async Task<Run> RunAsync(params string[] arguments)
+    {
+        using var process = Process.Start(TheProgram(arguments))!;
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         try
         {
@@ -98,6 +105,72 @@ public class InstalledServerTests
         Assert.Contains(path, run.Error);
     }
 
+    [Fact]
+    public async Task The_settings_file_gives_the_connection_the_port_and_the_folders()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var folder = Directory.CreateTempSubdirectory("osme-installed-").FullName;
+        var data = Path.Combine(folder, "data");
+        var settings = Path.Combine(folder, "osme.json");
+        var port = FreePort();
+        await File.WriteAllTextAsync(settings, JsonSerializer.Serialize(new
+        {
+            OSME_DB = database.ConnectionString,
+            Osme = new { Port = port, DataPath = data, PackagesPath = Repo.Packages },
+        }));
+
+        using var process = Process.Start(TheProgram("--settings-file", settings))!;
+        try
+        {
+            // Read as it comes: a full pipe would stop the server.
+            process.OutputDataReceived += (_, _) => { };
+            process.ErrorDataReceived += (_, _) => { };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
+            Assert.True(await AnswersAsync(port, process), "the server did not answer on the port of the file");
+            Assert.True(File.Exists(Path.Combine(data, InstallationCertificate.FileName)));
+            await using var tickets = database.DataSource.CreateCommand("select to_regclass('itdesk.ticket') is not null");
+            Assert.True((bool)(await tickets.ExecuteScalarAsync())!);
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    /// <summary>Whether it answers within a minute; it stops waiting as soon as the program ends.</summary>
+    private static async Task<bool> AnswersAsync(int port, Process process)
+    {
+        // Self-signed: accepted here, as the person does once in the browser.
+        using var browser = new HttpClient(new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
+        });
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < TimeSpan.FromSeconds(60) && !process.HasExited; await Task.Delay(200))
+        {
+            try
+            {
+                using var answer = await browser.GetAsync($"https://127.0.0.1:{port}/api/session");
+                return true;
+            }
+            catch (HttpRequestException)
+            {
+                // Not listening yet.
+            }
+        }
+        return false;
+    }
+
     // --- 3.4 a new password for the system account, and nothing else ---
 
     [Fact]
@@ -117,7 +190,7 @@ public class InstalledServerTests
         // The server that starts next finds the account and leaves its password as it is.
         await using var app = new OsmeApp(database.ConnectionString, Repo.Packages);
         Assert.Null(app.TemporaryPassword());
-        Assert.Equal(System.Net.HttpStatusCode.OK, (await OsmeApp.SignInAsync(app.Browser(), "system", password)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await OsmeApp.SignInAsync(app.Browser(), "system", password)).Status);
     }
 
     [Fact]
@@ -135,10 +208,10 @@ public class InstalledServerTests
         Assert.True(run.ExitCode == 0, run.Error);
         var password = run.Output.Trim();
         Assert.DoesNotContain(password, run.Error);
-        Assert.Equal(System.Net.HttpStatusCode.OK, (await ApiTests.Send(administrator, HttpMethod.Get, "/api/packages")).Status);
-        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await ApiTests.Send(system, HttpMethod.Get, "/api/packages")).Status);
-        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await OsmeApp.SignInAsync(app.Browser(), "system", OsmeApp.SystemPassword)).Status);
-        Assert.Equal(System.Net.HttpStatusCode.OK, (await OsmeApp.SignInAsync(app.Browser(), "system", password)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await ApiTests.Send(administrator, HttpMethod.Get, "/api/packages")).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await ApiTests.Send(system, HttpMethod.Get, "/api/packages")).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await OsmeApp.SignInAsync(app.Browser(), "system", OsmeApp.SystemPassword)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await OsmeApp.SignInAsync(app.Browser(), "system", password)).Status);
     }
 
     [Fact]
