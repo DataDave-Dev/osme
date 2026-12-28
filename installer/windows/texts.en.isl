@@ -19,6 +19,7 @@ PublicNetwork=The other computers cannot get in yet, because Windows has this ne
 SameAccounts=OSME kept the data that was here. Sign in with the accounts you already had.
 PasswordIs=To get in for the first time use the user system and this temporary password. Write it down: it is not shown again.
 CopyPassword=Copy
+MaybeABackup=The folder %1 has data of OSME, but it is not the one OSME made on this computer. It may come from a backup: do not delete it.%n%nFor safety, nothing was installed. To use that data:%n%n1. Move that folder to another place.%n2. Install OSME, and then uninstall it.%n3. In %1, replace the folders config, data and database with the ones you moved.%n4. Open the installer again.
 NotOurs=The folder %1 is already on this computer, and OSME did not make it.%n%nTo avoid touching anything of yours, nothing was installed. Move it to another place, or delete it if you do not need it, and open the installer again.
 IsOlder=This installer is of OSME %1, and the data on this computer is already of OSME %2, which is newer.%n%nNothing was changed. Use the installer of OSME %2 or of a newer one.
 DoesNotStop=The database of OSME could not be stopped, and without that its data cannot be copied. Restart the computer and open the installer again.

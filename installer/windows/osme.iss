@@ -118,7 +118,7 @@ begin
 
   if IsFolderOfSomebodyElse then
   begin
-    Say(FmtMessage(CustomMessage('NotOurs'), [DataPath('')]), mbCriticalError, MB_OK, IDOK);
+    Say(WhyNotThatFolder, mbCriticalError, MB_OK, IDOK);
     exit;
   end;
 
@@ -174,6 +174,8 @@ begin
       end;
       if DirExists(DataPath('database')) then
         RaiseException(FmtMessage(CustomMessage('NoSettings'), [DataPath('database'), SettingsPath]));
+      // The one that an installation left halfway kept: to look for a free one, it would be taken.
+      ReleasePort;
       Port := FreePort(FirstPort);
       DatabasePort := FreePort(FirstDatabasePort);
     end;
@@ -204,6 +206,7 @@ begin
     MakeDatabase(DatabasePort, Key);
     SaveSettings(Port, DatabasePort, Key);
     Password := NewSystemPassword(ExpandConstant('{app}'));
+    Write(VersionPath, '{#Version}');
   end
   else
   begin
@@ -211,8 +214,6 @@ begin
     MakeDatabaseService;
     StartService(DatabaseService);
   end;
-  // From here on the data may be of this version only.
-  Write(VersionPath, '{#Version}');
   DeleteFile(UnfinishedPath);
   MakeServerService;
   StartService(Service);
@@ -242,6 +243,10 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  // With the copy made and before the program changes: from here on, however this ends, the new one
+  // may start and change the data. Noted later, opening the installer again would copy that data as
+  // if it were of the version before, in place of the good copy.
+  if (CurStep = ssInstall) and not IsNew then Write(VersionPath, '{#Version}');
   if CurStep <> ssPostInstall then exit;
   try
     MakeItWork;

@@ -19,6 +19,7 @@ PublicNetwork=Los demás equipos todavía no pueden entrar, porque Windows tiene
 SameAccounts=OSME conservó los datos que ya había. Entre con las cuentas de siempre.
 PasswordIs=Para entrar por primera vez use el usuario system y esta contraseña temporal. Anótela: no se vuelve a mostrar.
 CopyPassword=Copiar
+MaybeABackup=La carpeta %1 tiene datos de OSME, pero no es la que OSME creó en este equipo. Puede venir de un respaldo: no la borre.%n%nPor seguridad, no se instaló nada. Para usar esos datos:%n%n1. Mueva esa carpeta a otro lugar.%n2. Instale OSME y después desinstálelo.%n3. En %1, cambie las carpetas config, data y database por las que movió.%n4. Vuelva a abrir el instalador.
 NotOurs=En este equipo ya existe la carpeta %1, y no la creó OSME.%n%nPara no tocar nada suyo, no se instaló nada. Muévala a otro lugar, o bórrela si no la necesita, y vuelva a abrir el instalador.
 IsOlder=Este instalador es de OSME %1, y los datos de este equipo ya son de OSME %2, que es más nuevo.%n%nNo se cambió nada. Use el instalador de OSME %2 o uno más nuevo.
 DoesNotStop=No se pudo detener la base de datos de OSME, y sin eso no se pueden copiar sus datos. Reinicie el equipo y vuelva a abrir el instalador.

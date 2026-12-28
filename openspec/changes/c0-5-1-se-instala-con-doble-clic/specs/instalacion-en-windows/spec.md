@@ -47,6 +47,10 @@ El instalador SHALL comprobar la versión de Windows, el procesador, el permiso 
 - **WHEN** la carpeta de datos de OSME ya existe y no la creó OSME
 - **THEN** no instala, dice qué carpeta es y no toca lo que tiene dentro
 
+#### Scenario: Datos de OSME puestos desde un respaldo
+- **WHEN** la carpeta de datos no es la que creó OSME, pero tiene datos de OSME
+- **THEN** no instala, dice que no se borre y explica cómo usar esos datos
+
 #### Scenario: Sin espacio
 - **WHEN** no hay espacio suficiente en el disco
 - **THEN** no instala, dice cuánto falta y la máquina queda como estaba

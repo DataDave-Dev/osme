@@ -162,11 +162,22 @@ La revisión del 2026-12-28 dio un hallazgo crítico, tres altos, ocho medios y 
 | 13 | Bajo | Dos instaladores a la vez | Solo uno; y la versión se compara otra vez justo antes de instalar |
 | 14 | Bajo | OSME podía dar la clave de la base sin cifrar | Solo acepta SCRAM |
 | 15 | Bajo | Acciones de GitHub fijadas por etiqueta | Fijadas por su commit, en el flujo del instalador |
-| 16 | Bajo | El Explorador deja a esa cuenta con permiso sobre los datos | Lo dice la guía, y el siguiente instalador lo quita |
+| 16 | Bajo | El Explorador deja a esa cuenta con permiso sobre los datos | Lo dice la guía, que ya no manda usar el Explorador (ver abajo) |
 | 17 | Bajo | Actualizar pide reiniciar una y otra vez si OSME se desinstaló con la base mal cerrada | Al backlog |
 | 18 | Bajo | Archivos de idioma y flujo sin aviso de licencia | Lo llevan |
 
 Autorizó además, el mismo día: reparar con la misma versión pide los mismos 2 GB libres que instalar, y en el Visor de eventos el origen es `Osme.Host`.
+
+**La comprobación corta**, del mismo día, dio 16 cerrados, el 16 a medias y el 17 en el backlog, y cuatro defectos nuevos que metieron las correcciones. David De Leon (DataDave-Dev) decidió el 2026-12-28 corregir ya los que le tocan:
+
+| | Gravedad | Qué pasaba | Cómo queda |
+|---|---|---|---|
+| A | Medio, pérdida de datos | Si una actualización se cortaba a la mitad, la versión nueva podía cambiar los datos sin quedar anotada, y al reintentar se pisaba la única copia buena | La versión se anota con la copia ya hecha y antes de cambiar el programa. Desde ahí, reintentar no copia otra vez |
+| B | Medio, pérdida de datos | A quien restauraba la carpeta desde su propio respaldo, el instalador le sugería borrarla | Sigue sin instalar, pero dice que son datos de OSME, que no los borre y cómo usarlos. También en la guía. **Descartado:** que el administrador confirme y se acepte la carpeta, porque reabre el 12 |
+| C | Bajo, pérdida de datos | Detener OSME mientras se preparaba contaba como caída, y Windows lo volvía a levantar | Termina de prepararse, no atiende y avisa que se detuvo |
+| 16 | Bajo, seguridad | El instalador solo quita permisos ajenos en la carpeta principal, y la guía prometía más | La guía manda usar una terminal de administrador, que no cambia permisos. **Descartado:** que el instalador limpie también las subcarpetas |
+
+El cuarto, D (bajo, corrección), completa el 10: si una primera instalación se cortaba, el puerto que ya había apartado para la base quedaba apartado para siempre. Ahora se suelta antes de buscar uno.
 
 **Descartado:** quitar las acciones de recuperación de Windows en lugar de deshabilitar el servicio: medido, no cancela un reinicio que ya estaba pendiente.
 

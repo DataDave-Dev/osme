@@ -254,5 +254,7 @@ function Install-WithScreens($File, $Name, $Buttons, $CopyButton, [string[]] $Mo
         }
         Push-Button $button
     }
+    # While it closes, another one would not open.
+    if (-not (Wait-Until { -not (Get-Process osme-setup* -ErrorAction Ignore) })) { throw "$Name did not close" }
     $shown
 }

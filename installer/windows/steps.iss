@@ -214,6 +214,14 @@ begin
     Result := (Noted <> IdentityOf(DataPath(''))) or not BelongsToTheAdministrators(DataPath(''));
 end;
 
+// Why that folder is not used. With data of OSME in it, it may be a backup put back by hand: whoever
+// reads this must not delete it.
+function WhyNotThatFolder: String;
+begin
+  if FileExists(SettingsPath) then Result := 'MaybeABackup' else Result := 'NotOurs';
+  Result := FmtMessage(CustomMessage(Result), [DataPath('')]);
+end;
+
 // Whether there is data of an installation that was finished.
 function IsInstalled: Boolean;
 begin
@@ -244,7 +252,7 @@ begin
   try
     if DirExists(DataPath('')) then
     begin
-      if IsFolderOfSomebodyElse then RaiseException(FmtMessage(CustomMessage('NotOurs'), [DataPath('')]));
+      if IsFolderOfSomebodyElse then RaiseException(WhyNotThatFolder);
       GetSecurityDescriptorDacl(Security.Descriptor, IsThere, Allowed, IsByDefault);
       // 1: a file or folder; $80000004: who may do what, and nothing from the folder above.
       Code := SetNamedSecurityInfo(DataPath(''), 1, $80000004, 0, 0, Allowed, 0);
@@ -335,8 +343,8 @@ var
   Kept: String;
 begin
   Kept := 'excludedportrange protocol=tcp startport=' + IntToStr(Port) + ' numberofports=1 store=persistent';
-  if IsListedAsKept(Run(System('netsh.exe'), ShowKeptPorts), Port) then exit;
   try
+    if IsListedAsKept(Run(System('netsh.exe'), ShowKeptPorts), Port) then exit;
     Run(System('netsh.exe'), 'interface ipv4 add ' + Kept);
     RegWriteStringValue(HKLM, Notes, 'KeptPort', IntToStr(Port));
   except

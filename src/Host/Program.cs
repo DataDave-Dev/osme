@@ -184,7 +184,7 @@ documentsApi.MapRoutes(app);
 
 // The files people attach live in the data folder of the installation, never under what is served.
 var attachments = new Attachments(dataSource, Path.Combine(dataPath, "attachments"), ordered, app.Logger);
-await attachments.StartAsync(app.Lifetime.ApplicationStopping);
+await attachments.StartAsync();
 app.Lifetime.ApplicationStopping.Register(attachments.Dispose);
 app.Services.GetService<AttachmentsStarted>()?.Invoke(attachments);
 new ConversationApi(documentsApi, store, new Comments(dataSource, ordered), attachments, accounts).MapRoutes(app);
@@ -199,6 +199,9 @@ if (isWindowsService)
 // Unknown /api routes answer in the same shape as everything else.
 app.Map("/api/{**rest}", () => Api.NotFound());
 
-app.Run();
+// Told to stop while it got ready, it does not start; but Windows has to hear that it stopped.
+// Otherwise, for Windows it has fallen, and it is started again.
+if (app.Lifetime.ApplicationStopping.IsCancellationRequested) await app.StopAsync();
+else app.Run();
 
 public partial class Program;

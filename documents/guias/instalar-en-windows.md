@@ -63,14 +63,48 @@ Abra otra vez el instalador de la versión que tiene. Repone lo que falte del pr
 Solo si una actualización salió mal. Se pierde lo que se haya registrado después de actualizar.
 
 1. Desinstale OSME. Los datos se quedan.
-2. Abra `C:\ProgramData\OSME`. Windows pide permiso de administrador.
-3. Saque de ahí las carpetas `config`, `data` y `database`: muévalas **fuera de `C:\ProgramData\OSME`**, no las borre todavía.
-4. Entre a `backup`, a la carpeta de la versión anterior, y copie sus tres carpetas `config`, `data` y `database` a `C:\ProgramData\OSME`.
+2. Haga clic derecho en el botón Inicio y elija **Terminal (Administrador)** o **Windows PowerShell (Administrador)**.
+3. Aparte los datos de ahora. No los borre todavía:
+
+   ```powershell
+   cd C:\ProgramData\OSME
+   mkdir C:\osme-apartado
+   move config, data, database C:\osme-apartado
+   ```
+
+4. Vea cómo se llama la copia, y tráigala. Cambie `0.1.0-2026-12-28` por el nombre que aparezca:
+
+   ```powershell
+   dir backup
+   copy -Recurse backup\0.1.0-2026-12-28\* .
+   ```
+
 5. Abra el instalador de la versión anterior.
 
-Compruebe que OSME abre y que están sus datos antes de borrar lo que movió en el paso 3.
+Compruebe que OSME abre y que están sus datos antes de borrar `C:\osme-apartado`.
 
-Cuando Windows pide permiso para abrir `C:\ProgramData\OSME`, le deja a su cuenta la entrada abierta para siempre. El instalador del paso 5 la vuelve a cerrar. Si solo entró a mirar, abra el instalador de la versión que tiene: hace lo mismo.
+**No use el Explorador para entrar a `C:\ProgramData\OSME`.** Cuando pide permiso y usted pulsa Continuar, deja a su cuenta con la entrada abierta para siempre. El siguiente instalador lo corrige en la carpeta principal, pero no en las de adentro. Desde la terminal no pasa.
+
+## Usar los datos de un respaldo suyo
+
+Si recupera `C:\ProgramData\OSME` desde un respaldo hecho por usted, el instalador avisa que no es la carpeta que creó OSME y no instala nada: así nadie puede poner ahí otra en su lugar. **No la borre.** El respaldo tiene que haberse hecho con OSME desinstalado o con sus dos servicios detenidos; si no, la base de datos puede venir incompleta.
+
+1. Abra una terminal de administrador, como en la sección anterior, y aparte el respaldo:
+
+   ```powershell
+   move C:\ProgramData\OSME C:\osme-respaldo
+   ```
+
+2. Instale OSME, de la misma versión que el respaldo o de una más nueva, y después desinstálelo. Así queda hecha su carpeta.
+3. Cambie los datos vacíos por los suyos:
+
+   ```powershell
+   cd C:\ProgramData\OSME
+   del -Recurse -Force config, data, database
+   copy -Recurse C:\osme-respaldo\config, C:\osme-respaldo\data, C:\osme-respaldo\database .
+   ```
+
+4. Abra otra vez el instalador. Se entra con las cuentas y contraseñas del respaldo.
 
 ## Quitar OSME
 

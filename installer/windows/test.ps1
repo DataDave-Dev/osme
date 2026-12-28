@@ -103,13 +103,20 @@ Start-OsmeWith ''
 Check 'a password it makes is not in the log of Windows, which says how to ask for one' (Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Osme.Host'; StartTime = $began } |
     Where-Object Message -match '--issue-system-password')
 
+# OSME needs its accounts to get ready, and for a while somebody else has them.
+function Start-OsmeHeld($Seconds) {
+    Stop-Service OSME
+    $env:PGPASSWORD = Get-Key
+    Start-Process "$program\postgresql\bin\psql.exe" -NoNewWindow -ArgumentList '-X', '-q', '-h', '127.0.0.1', '-p', '54320', '-U', 'osme', '-d', 'osme', '-c',
+        "`"begin; lock table core.user_account in access exclusive mode; select pg_sleep($Seconds)`""
+    $env:PGPASSWORD = $null
+    Start-Sleep 2
+    Start-Service OSME
+}
+Start-OsmeHeld 15
 Stop-Service OSME
-$env:PGPASSWORD = Get-Key
-Start-Process "$program\postgresql\bin\psql.exe" -NoNewWindow -ArgumentList '-X', '-q', '-h', '127.0.0.1', '-p', '54320', '-U', 'osme', '-d', 'osme', '-c',
-    '"begin; lock table core.user_account in access exclusive mode; select pg_sleep(45)"'
-$env:PGPASSWORD = $null
-Start-Sleep 2
-Start-Service OSME
+Check 'told to stop while it gets ready, it does not come back' (-not (Wait-Until { (Get-Service OSME).Status -ne 'Stopped' } 20))
+Start-OsmeHeld 45
 Check 'a start longer than what Windows waits ends well' (-not (Test-Answers) -and (Wait-Until { Test-Answers } 180))
 
 Stop-Process -Force -Id (Get-Content "$data\database\postmaster.pid")[0]
@@ -219,20 +226,20 @@ Test-Kept 'with the same data'
 # What was left of making the database, if it could not be deleted then; and a folder of somebody next to the copy.
 Set-Content "$data\config\unfinished" ''
 New-Item -ItemType Directory "$data\backup\my own" | Out-Null
-Invoke-Setup $newest 'update-again'
-Check 'a folder that is not a copy stays' (Test-Path "$data\backup\my own")
-Remove-Item "$data\backup\my own"
-CheckSame 'the second time there is one copy, the last one' "$version.1-$today" (Get-ChildItem "$data\backup").Name
-Check 'and no files of the older one' (-not (Test-Path "$program\server\only-in-this-one.txt"))
-Test-Kept 'with the same data'
-
 # Both had fallen, and a file cannot be replaced: this one has to stay open, so nobody may close who has it.
 Stop-Service OSME, OSME-PostgreSQL -Force
 $open = [IO.File]::Open("$program\osme.ico", 'Open', 'Read', 'None')
 try { Invoke-Setup $newest 'stopped-halfway' '/NOCLOSEAPPLICATIONS' -Expected 5 } finally { $open.Close() }
 Check 'stopped halfway, both start with the machine as before' (-not (Get-Service OSME, OSME-PostgreSQL | Where-Object StartType -ne 'Automatic'))
-Invoke-Setup $newest 'repair-after-halfway'
-Test-Kept 'and opening it again leaves it working'
+Check 'a folder that is not a copy stays' (Test-Path "$data\backup\my own")
+Remove-Item "$data\backup\my own"
+# The program may be the new one by now, and have changed the data: this copy is the only good one.
+Set-Content "$data\backup\$version.1-$today\the-good-one" ''
+Invoke-Setup $newest 'update-again'
+Check 'and opening it again does not replace the copy' (Test-Path "$data\backup\$version.1-$today\the-good-one")
+CheckSame 'the second time there is one copy, the last one' "$version.1-$today" (Get-ChildItem "$data\backup").Name
+Check 'and no files of the older one' (-not (Test-Path "$program\server\only-in-this-one.txt"))
+Test-Kept 'with the same data'
 
 Stop-Service OSME
 # In IPv4 and IPv6: with only one of them taken, OSME would answer in the other.
@@ -254,10 +261,9 @@ Write-Output '--- Back to the version before, with the copy, as the guide says'
 Set-Content "$data\data\made-after-updating.txt" 'x'
 Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall-to-go-back'
 New-Item -ItemType Directory C:\moved-away | Out-Null
-foreach ($folder in 'config', 'data', 'database') {
-    Move-Item "$data\$folder" C:\moved-away
-    Copy-Item -Recurse "$data\backup\$version.2-$today\$folder" $data
-}
+Move-Item "$data\config", "$data\data", "$data\database" C:\moved-away
+Check 'what was moved away is still closed to others' (-not (Read-AsGuest C:\moved-away\config\osme.json))
+Copy-Item -Recurse "$data\backup\$version.2-$today\*" $data
 Invoke-Setup $newest 'back'
 CheckSame 'the version before is installed' "$version.2" (Get-Installed)
 Check 'with the data of then' (-not (Test-Path "$data\data\made-after-updating.txt"))
@@ -289,6 +295,20 @@ Check 'the last screen shows no password, and says which accounts to use' (-not 
 Check 'and opens the browser' (Wait-Until { Get-CimInstance Win32_Process | Where-Object CommandLine -match (Get-Address) })
 $taker.Stop()
 
+Write-Output '--- The data put back from a backup, as the guide says'
+Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall-before-the-backup'
+Move-Item $data C:\my-backup
+Copy-Item -Recurse C:\my-backup $data
+Invoke-Setup $broken 'backup-put-back' -Expected 1
+Check 'it is not used as it is, and it says not to delete it' ((Get-Content -Raw "$tried\backup-put-back.log") -match 'do not delete it')
+Remove-Item -Recurse -Force $data
+Invoke-Setup $broken 'install-for-the-backup'
+Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall-for-the-backup'
+Remove-Item -Recurse -Force "$data\config", "$data\data", "$data\database"
+Copy-Item -Recurse C:\my-backup\config, C:\my-backup\data, C:\my-backup\database $data
+Invoke-Setup $broken 'install-with-the-backup'
+Test-Kept 'and done as it says, it has the data of the backup'
+
 Write-Output '--- With its screens, and the data deleted by hand'
 Remove-Osme
 Invoke-AsGuest "mkdir $data" | Out-Null
@@ -297,6 +317,10 @@ icacls.exe $data /setowner Administrators /Q | Out-Null
 Invoke-Setup $installer 'folder-made-again' -Expected 1
 Check 'a folder somebody else made again is not taken either' (-not (Test-Path $program))
 Remove-Item -Recurse $data
+
+# What an installation left halfway would leave of the port.
+netsh.exe interface ipv4 add excludedportrange protocol=tcp startport=54320 numberofports=1 store=persistent | Out-Null
+reg.exe add HKLM\SOFTWARE\OSME /v KeptPort /d 54320 /f | Out-Null
 
 Start-Process $installer '/LANG=en'
 Wait-Button 'I accept the agreement'
@@ -309,6 +333,7 @@ Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Public
 # In a Windows in English, so the language is asked for.
 $shown = Install-WithScreens $installer 'es' @('Acepto el acuerdo', 'Siguiente', 'Siguiente', 'Instalar', 'Finalizar') 'Copiar' '/LANG=es'
 Check 'it says that others cannot get in from a public network' ($shown.Text -match 'Windows tiene esta red como p')
+Check 'the port that was already kept is the one its database uses' ((Get-Content -Raw $settings) -match ';Port=54320;')
 Check 'the password it showed works' (Send (New-Session) Post /api/session @{ username = 'system'; password = $shown.Password }).ok
 
 $key = Get-Key
