@@ -173,7 +173,9 @@ Check 'and no files of the older one' (-not (Test-Path "$program\server\only-in-
 Test-Kept 'with the same data'
 
 Stop-Service OSME
-$holder = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 5081)
+# In IPv4 and IPv6: with only one of them taken, OSME would answer in the other.
+$holder = [Net.Sockets.TcpListener]::Create(5081)
+$holder.ExclusiveAddressUse = $true
 $holder.Start()
 Invoke-Setup $broken 'update-that-does-not-start' -Expected 1
 Check 'when OSME does not start, it says where the copy is' ((Get-Content -Raw "$tried\update-that-does-not-start.log").Contains("$data\backup\$version.2-$today"))
