@@ -53,6 +53,11 @@ begin
   Expect('Half of it', '1024', IntToStr(MissingMB(Int64(1024) * 1048576, 2048)));
   Expect('A disk of many terabytes', '0', IntToStr(MissingMB(Int64(20000000) * 1048576, 2048)));
 
+  Expect('An older version', 'yes', YesNo(IsBefore('0.1.0', '0.2.0')));
+  Expect('Ten goes after nine', 'yes', YesNo(IsBefore('0.9.0', '0.10.0')));
+  Expect('The same one', 'no', YesNo(IsBefore('0.1.0', '0.1.0')));
+  Expect('A newer one', 'no', YesNo(IsBefore('1.0.0', '0.10.0')));
+
   // As a Windows in German answers.
   Lines := ['Aktive Verbindungen', '', '  Proto  Lokale Adresse         Remoteadresse          Status',
     '  TCP    0.0.0.0:135            0.0.0.0:0              ABH' + #214 + 'REN',

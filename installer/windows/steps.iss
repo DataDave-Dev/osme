@@ -11,6 +11,8 @@ const
   FirstDatabasePort = 54320;
   PortsToTry = 100;
   SecondsToAnswer = 60;
+  // What the installer keeps to itself. It stays after uninstalling, as the data does.
+  Notes = 'SOFTWARE\OSME';
 
 type
   TRandomBits = record
@@ -22,6 +24,13 @@ function BCryptGenRandom(Algorithm: Cardinal; var Bits: TRandomBits; Size, Flags
   external 'BCryptGenRandom@bcrypt.dll stdcall';
 function SetEnvironmentVariable(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+function GetNamedSecurityInfo(Name: String; Kind: Integer; What: Cardinal; var Owner: UINT_PTR;
+  Group, Allowed, Audited: UINT_PTR; var Descriptor: UINT_PTR): Cardinal;
+  external 'GetNamedSecurityInfoW@advapi32.dll stdcall';
+function IsWellKnownSid(Sid: UINT_PTR; Kind: Integer): BOOL;
+  external 'IsWellKnownSid@advapi32.dll stdcall';
+function LocalFree(Memory: UINT_PTR): UINT_PTR;
+  external 'LocalFree@kernel32.dll stdcall';
 
 function DataPath(Name: String): String;
 begin
@@ -123,16 +132,66 @@ begin
   Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\' + Name);
 end;
 
+function BelongsToTheAdministrators(Folder: String): Boolean;
+var
+  Owner, Descriptor: UINT_PTR;
+  Code: Cardinal;
+begin
+  // 1: a file or folder; 1: its owner; 26: the group of the administrators.
+  Code := GetNamedSecurityInfo(Folder, 1, 1, Owner, 0, 0, 0, Descriptor);
+  if Code <> 0 then RaiseException(Folder + ': ' + SysErrorMessage(Code));
+  Result := IsWellKnownSid(Owner, 26);
+  LocalFree(Descriptor);
+end;
+
+// Whether the folder of the data is there and no installation of OSME made it: anybody who can sign
+// in to Windows may have, and left in it what they wanted. The owner is looked at too, because the
+// note stays when somebody deletes the folder by hand, and anybody could make it anew.
+function IsFolderOfSomebodyElse: Boolean;
+begin
+  Result := DirExists(DataPath(''))
+    and (not RegValueExists(HKLM, Notes, 'DataPath') or not BelongsToTheAdministrators(DataPath('')));
+end;
+
+// Whether there is data of an installation that was finished.
+function IsInstalled: Boolean;
+begin
+  Result := FileExists(SettingsPath) and not FileExists(UnfinishedPath);
+end;
+
+function VersionPath: String;
+begin
+  Result := DataPath('config\version');
+end;
+
+// The version that last used the data. It is kept with the data, so that putting a copy back brings its own.
+function VersionOfTheData: String;
+var
+  Text: AnsiString;
+begin
+  if LoadStringFromFile(VersionPath, Text) then Result := Trim(String(Text)) else Result := '0.0.0';
+end;
+
 // Its folders, which only the administrators read; each account is let into its own later.
 procedure MakeFolders;
+var
+  IsNew: Boolean;
 begin
-  ForceDirectories(DataPath('config'));
-  ForceDirectories(DataPath('data'));
-  ForceDirectories(DataPath('backup'));
-  // Anybody may have made the folder before: it is taken from them, with what they allowed.
+  IsNew := not DirExists(DataPath(''));
+  if IsNew then
+  begin
+    // It fails if somebody has just made it.
+    if not CreateDir(DataPath('')) then RaiseException(DataPath('') + ': ' + SysErrorMessage(DLLGetLastError));
+    RegWriteStringValue(HKLM, Notes, 'DataPath', DataPath(''));
+  end;
   Allow(DataPath(''), '/setowner ' + Administrators);
   Allow(DataPath(''), '/reset');
   Allow(DataPath(''), '/inheritance:r /grant ' + Administrators + ':(OI)(CI)F ' + LocalSystem + ':(OI)(CI)F');
+  // Until here Windows let anybody leave something in it.
+  if IsNew then DelTree(DataPath('*'), False, True, True);
+  ForceDirectories(DataPath('config'));
+  ForceDirectories(DataPath('data'));
+  ForceDirectories(DataPath('backup'));
 end;
 
 // A service with an account of its own, that starts with the machine and comes back if it falls.
@@ -155,6 +214,21 @@ begin
   // Its answer is not looked at: it also ends badly when the service was already stopped.
   if HasService(Name) then
     Exec(System('net.exe'), 'stop ' + Name + ' /y', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+procedure StartService(Name: String);
+begin
+  Run(System('net.exe'), 'start ' + Name);
+end;
+
+// OSME as it was, when it was stopped for something that in the end was not done.
+procedure StartAgain;
+var
+  Code: Integer;
+begin
+  // Its database starts with it. How it goes is not looked at: what is said is why nothing was done.
+  if HasService(Service) then
+    Exec(System('net.exe'), 'start ' + Service, '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 procedure MakeDatabaseService;
@@ -216,11 +290,19 @@ begin
     SaveStringToFile(DataPath('database\postgresql.conf'), #10
       + '# OSME' + #10
       + 'listen_addresses = ''127.0.0.1''' + #10
-      + 'port = ' + IntToStr(DatabasePort) + #10, True);
+      + 'port = ' + IntToStr(DatabasePort) + #10
+      // Next to the data, which only the administrators read; any user reads the log of Windows.
+      // One file for each day of the week, that starts over a week later.
+      + 'logging_collector = on' + #10
+      + 'log_directory = ''log''' + #10
+      + 'log_filename = ''%a.log''' + #10
+      + 'log_rotation_age = 1d' + #10
+      + 'log_rotation_size = 0' + #10
+      + 'log_truncate_on_rotation = on' + #10, True);
     Allow(DataPath('database'), '/remove:g ' + Me + ' /T');
 
     MakeDatabaseService;
-    Run(System('net.exe'), 'start ' + DatabaseService);
+    StartService(DatabaseService);
 
     Write(Orders, 'create role osme login password ''' + Key + ''';' + #10
       + 'create database osme owner osme;' + #10);
@@ -238,9 +320,9 @@ begin
 end;
 
 // A temporary password for the system account, straight from the program that makes it.
-function NewSystemPassword: String;
+function NewSystemPassword(ProgramFolder: String): String;
 begin
-  Result := RunForLine(ExpandConstant('{app}\server\Osme.Host.exe'),
+  Result := RunForLine(ProgramFolder + '\server\Osme.Host.exe',
     '--settings-file ' + InQuotes(SettingsPath) + ' --issue-system-password');
 end;
 
@@ -312,10 +394,9 @@ var
   Certificate: String;
   Code: Integer;
 begin
-  if not RegQueryStringValue(HKLM, 'SOFTWARE\OSME', 'TrustedCertificate', Certificate) then exit;
+  if not RegQueryStringValue(HKLM, Notes, 'TrustedCertificate', Certificate) then exit;
   Exec(System('certutil.exe'), '-delstore Root ' + Certificate, '', SW_HIDE, ewWaitUntilTerminated, Code);
-  RegDeleteValue(HKLM, 'SOFTWARE\OSME', 'TrustedCertificate');
-  RegDeleteKeyIfEmpty(HKLM, 'SOFTWARE\OSME');
+  RegDeleteValue(HKLM, Notes, 'TrustedCertificate');
 end;
 
 // The browsers of this machine take the certificate OSME is using for a good one, and no other of OSME.
@@ -327,5 +408,103 @@ begin
   StopTrusting;
   Run(System('certutil.exe'), '-f -addstore Root ' + InQuotes(Path));
   // Windows calls a certificate by this fingerprint.
-  RegWriteStringValue(HKLM, 'SOFTWARE\OSME', 'TrustedCertificate', GetSHA1OfFile(Path));
+  RegWriteStringValue(HKLM, Notes, 'TrustedCertificate', GetSHA1OfFile(Path));
+end;
+
+// --- The copy before updating ---
+
+function SizeOfFolder(Path: String): Int64;
+var
+  Found: TFindRec;
+begin
+  Result := 0;
+  if not FindFirst(Path + '\*', Found) then exit;
+  try
+    repeat
+      if (Found.Name = '.') or (Found.Name = '..') then continue;
+      if Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+        Result := Result + SizeOfFolder(Path + '\' + Found.Name)
+      else
+        Result := Result + Int64(Found.SizeHigh) * 4294967296 + Found.SizeLow;
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+// What a copy takes, in MB.
+function CopyMB: Integer;
+begin
+  Result := (SizeOfFolder(DataPath('config')) + SizeOfFolder(DataPath('data')) + SizeOfFolder(DataPath('database'))) div 1048576 + 1;
+end;
+
+// Where the copy is, or nothing. There is one at most.
+function LastCopy: String;
+var
+  Found: TFindRec;
+begin
+  Result := '';
+  if not FindFirst(DataPath('backup\*'), Found) then exit;
+  try
+    repeat
+      if (Found.Name <> '.') and (Found.Name <> '..') and (Found.Name <> 'unfinished') then
+        Result := DataPath('backup\') + Found.Name;
+    until not FindNext(Found);
+  finally
+    FindClose(Found);
+  end;
+end;
+
+procedure CopyFolder(Name, Target: String);
+var
+  Code: Integer;
+  Output: TExecOutput;
+begin
+  // As a backup program (/B), because the certificate is closed even to the administrators. Without
+  // the permissions: the copy takes the ones of its folder.
+  if not ExecAndCaptureOutput(System('robocopy.exe'), InQuotes(DataPath(Name)) + ' ' + InQuotes(Target + '\' + Name)
+      + ' /E /B /COPY:DAT /DCOPY:DAT /XJ /R:2 /W:2 /NP /NJH /NJS /NDL /NFL', '', SW_HIDE, ewWaitUntilTerminated, Code, Output) then
+    RaiseException(SysErrorMessage(Code));
+  // From 8 on something was not copied; below, they are ways of saying it went well.
+  if Code >= 8 then
+  begin
+    Log('robocopy (' + IntToStr(Code) + '): ' + StringJoin(#13#10, Output.StdOut));
+    RaiseException(FmtMessage(CustomMessage('NotCopied'), [DataPath(Name)]));
+  end;
+end;
+
+// Files copied from a database at work are no copy. PostgreSQL takes this file away when it closes
+// well; if it fell it is still there, and starting it once more puts the data in order.
+procedure CloseDatabase;
+var
+  Code: Integer;
+begin
+  if FileExists(DataPath('database\postmaster.pid')) and HasService(DatabaseService) then
+  begin
+    Exec(System('net.exe'), 'start ' + DatabaseService, '', SW_HIDE, ewWaitUntilTerminated, Code);
+    StopService(DatabaseService);
+  end;
+  if FileExists(DataPath('database\postmaster.pid')) then RaiseException(CustomMessage('DoesNotStop'));
+end;
+
+// Copies what OSME keeps, with everything stopped. The copy there was goes only when this one is whole.
+procedure CopyData;
+var
+  Unfinished, Target: String;
+begin
+  Unfinished := DataPath('backup\unfinished');
+  Target := DataPath('backup\') + VersionOfTheData + '-' + GetDateTimeString('yyyy/mm/dd', '-', ':');
+  CloseDatabase;
+  DelTree(Unfinished, True, True, True);
+  try
+    CopyFolder('config', Unfinished);
+    CopyFolder('data', Unfinished);
+    CopyFolder('database', Unfinished);
+  except
+    DelTree(Unfinished, True, True, True);
+    RaiseException(GetExceptionMessage);
+  end;
+  if (LastCopy <> '') and not DelTree(LastCopy, True, True, True) then
+    RaiseException(FmtMessage(CustomMessage('NotCopied'), [LastCopy]));
+  if not RenameFile(Unfinished, Target) then RaiseException(Target + ': ' + SysErrorMessage(DLLGetLastError));
 end;

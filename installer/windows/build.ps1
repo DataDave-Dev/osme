@@ -63,6 +63,8 @@ Copy-Item -Recurse "$repo\artifacts\packages\Osme.Modules.ItDesk" "$files\packag
 
 Write-Output '--- Installer'
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+# What the Start menu opens for a new password goes inside, next to the program.
+& $iscc /Qp "/DVersion=$version" "/O$files" "$PSScriptRoot\new-password.iss"
 & $iscc /Qp "/DVersion=$version" "/DFiles=$files" "/O$out" "$PSScriptRoot\osme.iss"
 
 $installer = Get-Item "$out\osme-setup-$version-x64.exe"

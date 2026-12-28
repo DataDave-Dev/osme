@@ -2,6 +2,11 @@
 ; The Windows installer of OSME (decision 0046). It is built by build.ps1, which gathers what goes
 ; inside and says where it is (Files) and which version it is (Version).
 
+; The test builds other versions without waiting for them to be compressed.
+#ifndef Compression
+  #define Compression "lzma2/max"
+#endif
+
 [Setup]
 ; What tells Windows that a newer installer is of the same program. It never changes.
 AppId={{4D00ECA9-FF8E-4E97-852A-828D3C39B2EE}
@@ -18,6 +23,8 @@ SetupIconFile=..\..\brand\osme\osme.ico
 DefaultDirName={autopf}\OSME
 DisableDirPage=yes
 DisableProgramGroupPage=yes
+; Once the files are being changed, stopping halfway would leave no program at all.
+AllowCancelDuringInstall=no
 PrivilegesRequired=admin
 
 ; Which machines it accepts is in checks.iss, to say it in plain words.
@@ -25,7 +32,7 @@ ArchitecturesInstallIn64BitMode=x64os
 
 ShowLanguageDialog=yes
 WizardStyle=modern
-Compression=lzma2/max
+Compression={#Compression}
 SolidCompression=yes
 
 [Languages]
@@ -36,8 +43,21 @@ Name: es; MessagesFile: "compiler:Languages\Spanish.isl,texts.es.isl"
 [Tasks]
 Name: network; Description: "{cm:FromOtherMachines}"
 
+[InstallDelete]
+; What an older version left and this one no longer has. The packages of others stay.
+Type: filesandordirs; Name: "{app}\server"
+Type: filesandordirs; Name: "{app}\postgresql"
+Type: filesandordirs; Name: "{app}\packages\Osme.Modules.ItDesk"
+; With the name in the other language, if it was installed in it.
+Type: files; Name: "{autoprograms}\OSME - *.lnk"
+
 [Files]
 Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\brand\osme\osme.ico"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\OSME"; Filename: "{code:Address}"; IconFilename: "{app}\osme.ico"
+Name: "{autoprograms}\{cm:NewPassword}"; Filename: "{app}\osme-new-password.exe"; Parameters: "/LANG={language}"
 
 [Registry]
 ; The account of the service cannot make its own source in the log of Windows, and without one what it says is lost.
@@ -54,6 +74,8 @@ Filename: "{code:Address}"; Description: "{cm:OpenOsme}"; Flags: postinstall she
 
 var
   Port, DatabasePort: Integer;
+  // Whether there was no data of an earlier installation.
+  IsNew: Boolean;
   // Empty when the installation uses the data of an earlier one.
   Password: String;
   // What went wrong once the program was copied; empty when all went well.
@@ -71,6 +93,7 @@ var
   IsServer: Boolean;
   Why: String;
   Free, Total, Missing: Int64;
+  Needed: Integer;
 begin
   Result := False;
   GetWindowsVersionEx(Windows);
@@ -83,12 +106,29 @@ begin
     exit;
   end;
 
+  if IsFolderOfSomebodyElse then
+  begin
+    Say(FmtMessage(CustomMessage('NotOurs'), [DataPath('')]), mbCriticalError, MB_OK, IDOK);
+    exit;
+  end;
+
+  Needed := NeededMB;
+  if IsInstalled then
+  begin
+    if IsBefore('{#Version}', VersionOfTheData) then
+    begin
+      Say(FmtMessage(CustomMessage('IsOlder'), ['{#Version}', VersionOfTheData]), mbCriticalError, MB_OK, IDOK);
+      exit;
+    end;
+    if VersionOfTheData <> '{#Version}' then Needed := Needed + CopyMB;
+  end;
+
   if not GetSpaceOnDisk64(ExpandConstant('{commonappdata}'), Free, Total) then
     RaiseException(SysErrorMessage(DLLGetLastError));
-  Missing := MissingMB(Free, NeededMB);
+  Missing := MissingMB(Free, Needed);
   if Missing > 0 then
   begin
-    Say(FmtMessage(CustomMessage('NoRoom'), [IntToStr(NeededMB), IntToStr(Missing)]), mbCriticalError, MB_OK, IDOK);
+    Say(FmtMessage(CustomMessage('NoRoom'), [IntToStr(Needed), IntToStr(Missing)]), mbCriticalError, MB_OK, IDOK);
     exit;
   end;
 
@@ -96,64 +136,69 @@ begin
     or (Say(CustomMessage('OnWindows10'), mbConfirmation, MB_YESNO, IDYES) = IDYES);
 end;
 
-// With the files not copied yet: what can still stop the installation without leaving anything halfway.
+// With the program not copied yet: what can still stop the installation, and leave what there was at work.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Settings: AnsiString;
 begin
   Result := '';
   try
+    // Again: the first time was before the screens.
+    if IsFolderOfSomebodyElse then RaiseException(FmtMessage(CustomMessage('NotOurs'), [DataPath('')]));
     StopService(Service);
     StopService(DatabaseService);
 
-    if FileExists(UnfinishedPath) then
+    IsNew := not IsInstalled;
+    if not IsNew then
     begin
-      DelTree(DataPath('database'), True, True, True);
-      DeleteFile(SettingsPath);
-    end;
-
-    if LoadStringFromFile(SettingsPath, Settings) then
-    begin
+      if not LoadStringFromFile(SettingsPath, Settings) then RaiseException(SettingsPath);
       Port := NumberAfter('"Port":', String(Settings));
       DatabasePort := NumberAfter(';Port=', String(Settings));
     end
-    else if DirExists(DataPath('database')) then
-      Result := FmtMessage(CustomMessage('NoSettings'), [DataPath('database'), SettingsPath])
     else
     begin
+      if FileExists(UnfinishedPath) then
+      begin
+        DelTree(DataPath('database'), True, True, True);
+        DeleteFile(SettingsPath);
+      end;
+      if DirExists(DataPath('database')) then
+        RaiseException(FmtMessage(CustomMessage('NoSettings'), [DataPath('database'), SettingsPath]));
       Port := FreePort(FirstPort);
       DatabasePort := FreePort(FirstDatabasePort);
     end;
-    if (Result = '') and ((Port = 0) or (DatabasePort = 0)) then
-      Result := CustomMessage('NoPort');
+    if (Port = 0) or (DatabasePort = 0) then RaiseException(CustomMessage('NoPort'));
+
+    MakeFolders;
+    if not IsNew and (VersionOfTheData <> '{#Version}') then CopyData;
   except
     Result := GetExceptionMessage;
+    StartAgain;
   end;
 end;
 
 procedure MakeItWork;
 var
   Key: String;
-  IsNew: Boolean;
 begin
-  IsNew := not FileExists(SettingsPath);
-  MakeFolders;
   if IsNew then
   begin
     Write(UnfinishedPath, '');
     Key := NewKey;
     MakeDatabase(DatabasePort, Key);
     SaveSettings(Port, DatabasePort, Key);
-    Password := NewSystemPassword;
-    DeleteFile(UnfinishedPath);
+    Password := NewSystemPassword(ExpandConstant('{app}'));
   end
   else
   begin
     MakeDatabaseService;
-    Run(System('net.exe'), 'start ' + DatabaseService);
+    StartService(DatabaseService);
   end;
+  // From here on the data may be of this version only.
+  Write(VersionPath, '{#Version}');
+  DeleteFile(UnfinishedPath);
   MakeServerService;
-  Run(System('net.exe'), 'start ' + Service);
+  StartService(Service);
   if not Answers(Port) then RaiseException(CustomMessage('DoesNotAnswer'));
 
   if WizardIsTaskSelected('network') then OpenNetwork(Port) else CloseNetwork;
@@ -170,6 +215,13 @@ begin
   Result := Problem = '';
 end;
 
+// What went wrong, and where the data is as it was before updating.
+function WhatWentWrong: String;
+begin
+  Result := FmtMessage(CustomMessage('DoesNotWork'), [Problem]);
+  if LastCopy <> '' then Result := Result + #13#10#13#10 + FmtMessage(CustomMessage('CopyIsIn'), [LastCopy]);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then exit;
@@ -177,8 +229,7 @@ begin
     MakeItWork;
   except
     Problem := GetExceptionMessage;
-    Log('OSME was left without working: ' + Problem);
-    Say(FmtMessage(CustomMessage('DoesNotWork'), [Problem]), mbCriticalError, MB_OK, IDOK);
+    Log('OSME was left without working. ' + WhatWentWrong);
   end;
 end;
 
@@ -194,7 +245,7 @@ begin
   if not Works then
   begin
     WizardForm.FinishedHeadingLabel.Caption := CustomMessage('NotFinished');
-    Body.Caption := FmtMessage(CustomMessage('DoesNotWork'), [Problem]);
+    Body.Caption := WhatWentWrong;
     Body.AdjustHeight;
     exit;
   end;
@@ -224,6 +275,9 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // The last thing it says.
+  if CurUninstallStep = usDone then
+    Say(FmtMessage(CustomMessage('DataStays'), [DataPath('')]), mbInformation, MB_OK, IDOK);
   if CurUninstallStep <> usUninstall then exit;
   StopService(Service);
   StopService(DatabaseService);

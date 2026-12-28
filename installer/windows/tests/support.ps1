@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# What test.ps1 needs to install OSME, talk to it, be somebody else, and press the buttons of its screens.
+
+function Check($What, $Holds) {
+    if (-not $Holds) { throw "It does not hold: $What" }
+    Write-Output "ok  $What"
+}
+
+function CheckSame($What, $Expected, $Found) {
+    if ("$Expected" -ne "$Found") { throw "It does not hold: $What. Expected '$Expected', found '$Found'" }
+    Write-Output "ok  $What"
+}
+
+function Wait-Until([scriptblock] $Holds, $Seconds = 60) {
+    foreach ($second in 1..$Seconds) {
+        if (& $Holds) { return $true }
+        Start-Sleep 1
+    }
+    $false
+}
+
+# --- The installer ---
+
+function Invoke-Setup($File, $Name, [string[]] $More = @(), $Expected = 0) {
+    $log = "$tried\$Name.log"
+    $run = Start-Process $File -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $More) -Wait -PassThru
+    if ($run.ExitCode -ne $Expected) {
+        Get-Content $log -Tail 40 | Write-Host
+        throw "$Name ended with $($run.ExitCode), and not with $Expected"
+    }
+}
+
+# The same program as another version, to try updating.
+function New-Setup($Version, $Extra) {
+    if ($Extra) { Set-Content "$out\files\server\$Extra" 'x' }
+    & $iscc /Qp "/DVersion=$Version" "/DFiles=$out\files" '/DCompression=none' "/O$out\other-versions" "$PSScriptRoot\..\osme.iss" | Out-Null
+    if ($Extra) { Remove-Item "$out\files\server\$Extra" }
+    "$out\other-versions\osme-setup-$Version-x64.exe"
+}
+
+function Get-Installed {
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D00ECA9-FF8E-4E97-852A-828D3C39B2EE}_is1').DisplayVersion
+}
+
+function Remove-Osme {
+    Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall-to-start-over'
+    Remove-Item -Recurse -Force $data
+}
+
+# --- OSME ---
+
+function Get-Port { (Get-Content -Raw $settings | ConvertFrom-Json).Osme.Port }
+function Get-Address { "https://localhost:$(Get-Port)" }
+function New-Session { [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
+
+function Send($Session, $Method, $Path, $Body) {
+    $json = if ($Body) { $Body | ConvertTo-Json } else { $null }
+    Invoke-RestMethod "$(Get-Address)$Path" -Method $Method -Body $json -ContentType 'application/json' -Headers @{ Origin = Get-Address } `
+        -WebSession $Session -SkipCertificateCheck -SkipHttpErrorCheck
+}
+
+# That the ticket and the attachment of the test are there, for the account of the test.
+function Test-Kept($What) {
+    $session = New-Session
+    $entered = (Send $session Post /api/session @{ username = 'ana'; password = $own }).ok
+    $title = (Send $session Get $ticket).data.title
+    Invoke-WebRequest "$(Get-Address)$attachment" -WebSession $session -SkipCertificateCheck -OutFile "$tried\attachment"
+    $isSame = (Get-FileHash "$tried\attachment").Hash -eq (Get-FileHash $picture).Hash
+    Check $What ($entered -and $title -eq 'Kept through everything' -and $isSame)
+}
+
+# The certificates this machine trusts with its own name, which is the one of OSME too.
+function Get-Trusted { Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -eq "CN=$env:COMPUTERNAME" | ForEach-Object Thumbprint }
+function Get-TrustedOfOsme { Get-Trusted | Where-Object { $_ -notin $others } }
+function Get-InUse { [Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadCertificateFromFile("$data\data\osme-certificate.cer").Thumbprint }
+
+# --- Somebody who can sign in to Windows and is not an administrator ---
+
+$secret = ConvertTo-SecureString "Guest-$(Get-Random)-Aa1!" -AsPlainText -Force
+if (Get-LocalUser osme-guest -ErrorAction Ignore) { Remove-LocalUser osme-guest }
+New-LocalUser osme-guest -Password $secret | Out-Null
+Add-LocalGroupMember Users osme-guest
+$guest = [pscredential]::new('osme-guest', $secret)
+
+# Gives what it said, errors included.
+function Invoke-AsGuest($Command) {
+    Start-Process cmd.exe -ArgumentList "/c $Command" -Credential $guest -WorkingDirectory C:\ -Wait `
+        -RedirectStandardOutput "$tried\guest.out" -RedirectStandardError "$tried\guest.err"
+    "$(Get-Content -Raw "$tried\guest.out")$(Get-Content -Raw "$tried\guest.err")"
+    Remove-Item "$tried\guest.out", "$tried\guest.err"
+}
+
+function Read-AsGuest($Path) {
+    if (-not (Test-Path $Path)) { throw "There is no $Path" }
+    (Invoke-AsGuest "type `"$Path`" >nul && echo it was read") -match 'it was read'
+}
+
+# --- The screens ---
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public sealed record Control(IntPtr Handle, string Kind, string Text, bool IsEnabled);
+
+public static class Screens
+{
+    delegate bool Each(IntPtr window, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Each each, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr size, StringBuilder text);
+
+    static Control Look(IntPtr window)
+    {
+        var kind = new StringBuilder(256);
+        GetClassName(window, kind, 256);
+        var text = new StringBuilder(4096);
+        SendMessage(window, 0x000D /* WM_GETTEXT */, 4096, text);
+        return new Control(window, kind.ToString(), text.ToString().Replace("&", ""), IsWindowEnabled(window));
+    }
+
+    /// <summary>What can be seen in the windows Inno Setup has open.</summary>
+    public static List<Control> Shown()
+    {
+        var found = new List<Control>();
+        EnumWindows((window, _) =>
+        {
+            var kind = new StringBuilder(256);
+            GetClassName(window, kind, 256);
+            if (kind.ToString() == "TWizardForm" && IsWindowVisible(window))
+                EnumChildWindows(window, (child, _) => { if (IsWindowVisible(child)) found.Add(Look(child)); return true; }, 0);
+            return true;
+        }, 0);
+        return found;
+    }
+
+    /// <summary>What Windows tells the window of a button when somebody presses it.</summary>
+    public static void Push(IntPtr button) => PostMessage(GetParent(button), 0x0111 /* WM_COMMAND */, 0, button);
+}
+'@
+
+function Wait-Button($Text) {
+    if (-not (Wait-Until { [Screens]::Shown() | Where-Object { $_.Text -eq $Text -and $_.IsEnabled } } 180)) {
+        Save-Screen 'failed'
+        throw "There is no button '$Text'. There is: $([Screens]::Shown() | Where-Object Text | ForEach-Object { "[$($_.Kind)] $($_.Text)" })"
+    }
+}
+
+function Push-Button($Text) {
+    Wait-Button $Text
+    [Screens]::Push(([Screens]::Shown() | Where-Object { $_.Text -eq $Text -and $_.IsEnabled })[0].Handle)
+    Start-Sleep 1
+}
+
+function Save-Screen($Name, $Button) {
+    if ($Button) { Wait-Button $Button }
+    Start-Sleep 1
+    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size
+    $image = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $size)
+    $image.Save("$tried\$Name.png")
+}
+
+# The password on the screen.
+function Get-Shown { ([Screens]::Shown() | Where-Object Kind -eq 'TNewEdit')[0].Text }
+
+# As a person would: page by page, with a picture of each.
+function Install-WithScreens($Language, $Buttons, $CopyButton) {
+    Start-Process $installer -ArgumentList "/LANG=$Language", "/LOG=`"$tried\screens-$Language.log`""
+    $page = 0
+    foreach ($button in $Buttons) {
+        $page++
+        Save-Screen "$Language-$page" $button
+        if ($button -eq $Buttons[-1]) {
+            $shown = [pscustomobject]@{ Password = Get-Shown; Text = ([Screens]::Shown().Text) -join "`n" }
+            Set-Clipboard 'something else'
+            Push-Button $CopyButton
+            if ((Get-Clipboard) -ne $shown.Password) { throw 'The button does not copy the password' }
+        }
+        Push-Button $button
+    }
+    $shown
+}

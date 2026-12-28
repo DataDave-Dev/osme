@@ -45,3 +45,10 @@ jobs:
 
       - name: Try it
         run: ./installer/windows/test.ps1
+
+      # The screens, for whoever reviews the change, and what each installation wrote.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-tried
+          path: artifacts/installer/tried

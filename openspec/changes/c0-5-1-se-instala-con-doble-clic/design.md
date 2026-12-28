@@ -131,6 +131,17 @@ Los decidió David De Leon (DataDave-Dev) el 2026-12-28, respondiendo preguntas 
 | f | Dónde va la lógica | Toda dentro de Inno Setup, sin scripts de PowerShell |
 | g | Editor en la lista de programas de Windows | `OSME` |
 
+### 18. Carpeta ajena, menú Inicio, copia y registro de la base
+
+Los decidió David De Leon (DataDave-Dev) el 2026-12-28, respondiendo preguntas con opciones:
+
+| # | Qué | Valor |
+|---|---|---|
+| a | Si `C:\ProgramData\OSME` existe y no la creó OSME | No instala, y dice qué carpeta es y que hay que moverla o borrarla. Cualquier usuario puede crearla antes y dejar algo dentro. **Descartado:** apartarla con otro nombre; usarla |
+| b | Accesos del menú Inicio | Dos: "OSME", que abre el navegador en su dirección, y "OSME - Contraseña nueva para system". **Descartado:** solo el segundo |
+| c | Carpeta de la copia previa a actualizar | `backup\<versión>-<fecha>`, por ejemplo `backup\0.1.0-2026-12-28`. **Descartado:** solo la versión |
+| d | Registro de PostgreSQL | En `database\log`, un archivo por día de la semana que se reescribe solo. **Descartado:** el Visor de eventos, que cualquier usuario puede leer |
+
 ## Risks / Trade-offs
 
 - **[Riesgo] La máquina de GitHub no se parece a la PC de una oficina.** → Lo que no demuestra está en la lista de la decisión 15 y lo prueba David.

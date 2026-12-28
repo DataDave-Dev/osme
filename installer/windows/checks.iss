@@ -38,6 +38,16 @@ begin
   if Result < 0 then Result := 0;
 end;
 
+// Whether a version goes before another: 0.9.0 before 0.10.0.
+function IsBefore(Version, Other: String): Boolean;
+var
+  A, B: Int64;
+begin
+  if not StrToVersion(Version, A) or not StrToVersion(Other, B) then
+    RaiseException(Version + ', ' + Other + ': ?');
+  Result := ComparePackedVersion(A, B) < 0;
+end;
+
 // Whether something listens on the port, in the answer of netstat. Only the numbers are read:
 // the words change with the language of Windows. Who only listens has nobody at the other end, port 0.
 function IsListedAsBusy(Lines: TArrayOfString; Port: Integer): Boolean;
