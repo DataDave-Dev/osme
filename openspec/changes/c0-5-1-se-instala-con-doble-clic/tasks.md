@@ -11,22 +11,22 @@ Ordenadas por dependencia real: decisiones → lo que no está verificado → se
 
 Se prueba en una máquina `windows-2025` de GitHub, con un flujo de trabajo de prueba en la rama. Si algo no sale como se supuso, se pregunta antes de seguir.
 
-- [ ] 2.1 Recortar el zip de PostgreSQL 18 a lo que OSME usa y crear una base con él. Cierra: peso anotado, `initdb` con ICU correcto, y el orden de Andrés, Ángel, Nora, Ñandú, Zoila.
-- [ ] 2.2 Registrar los dos servicios con cuentas propias de pocos permisos, sin tocar el PostgreSQL 17 que ya trae la máquina. Cierra: los dos en marcha, sus cuentas y los permisos de sus carpetas anotados.
-- [ ] 2.3 Saber qué bibliotecas de Visual C++ pide PostgreSQL y llevarlas en el instalador. Cierra: la lista de lo que cargan sus ejecutables, y que arranca usando solo las del instalador.
-- [ ] 2.4 Que Inno Setup lea la contraseña directo del programa, sin archivo. Cierra: una prueba mínima que la enseña, y su registro sin ella.
-- [ ] 2.5 Que Edge abra sin aviso con el certificado registrado. Cierra: una visita automática a `https://localhost` sin ignorar errores de certificado.
+- [x] 2.1 Recortar el zip de PostgreSQL 18 a lo que OSME usa y crear una base con él. Cierra: peso anotado, `initdb` con ICU correcto, y el orden de Andrés, Ángel, Nora, Ñandú, Zoila. **2026-12-28** (corrida 52316132889 de `spike-windows`, rama `test/windows-assumptions`): con `bin`, `lib` y `share` queda en 144 MB, 26 MB comprimido (el servidor, 125 y 35). `initdb` con ICU `es` correcto y el orden da Andrés, Ángel, Nora, Ñandú, Zoila. SHA-256 del zip 18.7-2: `74F3740A2E7844118857F297C2067D226F8F2B0652DE96022CE54BB27CD60A79`.
+- [ ] 2.2 Registrar los dos servicios con cuentas propias de pocos permisos, sin tocar el PostgreSQL 17 que ya trae la máquina. Cierra: los dos en marcha, sus cuentas y los permisos de sus carpetas anotados. **2026-12-28, parcial** (misma corrida): `OSME-PostgreSQL` en marcha con `NT SERVICE\OSME-PostgreSQL`, solo en 127.0.0.1:54320; a su carpeta entran esa cuenta, SYSTEM y administradores, y un usuario sin permisos recibe `Access is denied` en la base y en la conexión. El PostgreSQL 17 siguió en marcha. Falta el servicio `OSME`: pide el servidor de este change.
+- [x] 2.3 Saber qué bibliotecas de Visual C++ pide PostgreSQL y llevarlas en el instalador. Cierra: la lista de lo que cargan sus ejecutables, y que arranca usando solo las del instalador. **2026-12-28** (misma corrida): `vcruntime140.dll`, `vcruntime140_1.dll` y `msvcp140.dll`. Copiadas junto a PostgreSQL, el servidor en marcha cargó esas tres de su carpeta y no de Windows. Un Windows que no las tenga se prueba en 7.1.
+- [ ] 2.4 Que Inno Setup lea la contraseña directo del programa, sin archivo. Cierra: una prueba mínima que la enseña, y su registro sin ella. **2026-12-28, parcial** (misma corrida): Inno Setup lee la salida sin archivo (misma huella SHA-256 que la contraseña) y su registro no la trae. Falta enseñarla en pantalla: la prueba corre sin ventanas.
+- [x] 2.5 Que Edge abra sin aviso con el certificado registrado. Cierra: una visita automática a `https://localhost` sin ignorar errores de certificado. **2026-12-28** (misma corrida): sin registrar el certificado, Edge y Chrome no llegan a la entrada; registrado, los dos la muestran en `https://localhost:5080` sin ignorar errores. Al almacén de Windows va solo la parte pública.
 
 ## 3. Servidor
 
-- [ ] 3.1 La versión en `Directory.Build.props`, y que el servidor la lleve. Cierra: una prueba que la lee del ensamblado.
-- [ ] 3.2 Pruebas primero: el archivo de configuración aporta la conexión, el puerto y las carpetas; si no existe o no se puede leer, el servidor no arranca y dice cuál; sin el argumento, todo sigue como hoy. Cierra: fallan contra el código anterior.
-- [ ] 3.3 El argumento del archivo de configuración. Cierra: las de 3.2 en verde.
-- [ ] 3.4 Pruebas primero, contra Postgres real: la orden de contraseña nueva en una base vacía, con la cuenta ya creada y con un servidor en marcha; su salida trae solo la contraseña y su registro no la trae. Cierra: fallan sin la orden.
-- [ ] 3.5 La orden de contraseña nueva. Cierra: las de 3.4 en verde.
-- [ ] 3.6 Pruebas primero: creada como servicio de Windows, la cuenta de sistema no deja contraseña en el registro y dice cómo pedirla. Cierra: falla contra el código anterior.
-- [ ] 3.7 Correr como servicio de Windows, y 3.6 en verde. Cierra: `dotnet test` completo y el servicio en marcha en Windows.
-- [ ] 3.8 Pruebas del servidor también en PostgreSQL 18 en la integración continua. Cierra: las dos versiones en verde.
+- [x] 3.1 La versión en `Directory.Build.props`, y que el servidor la lleve. Cierra: una prueba que la lee del ensamblado. **2026-12-28:** `The_server_carries_the_version_written_in_the_repository` en verde; sin `<Version>` falla.
+- [x] 3.2 Pruebas primero: el archivo de configuración aporta la conexión, el puerto y las carpetas; si no existe o no se puede leer, el servidor no arranca y dice cuál; sin el argumento, todo sigue como hoy. Cierra: fallan contra el código anterior. **2026-12-28:** 4 pruebas en `InstalledServerTests` (10 casos); la del puerto y las carpetas corre el programa real y se agregó hoy. Con el argumento sin efecto fallan los 10.
+- [x] 3.3 El argumento del archivo de configuración. Cierra: las de 3.2 en verde. **2026-12-28:** en verde, dentro de `dotnet test` completo: 1089 pruebas, ninguna omitida.
+- [x] 3.4 Pruebas primero, contra Postgres real: la orden de contraseña nueva en una base vacía, con la cuenta ya creada y con un servidor en marcha; su salida trae solo la contraseña y su registro no la trae. Cierra: fallan sin la orden. **2026-12-28:** 3 pruebas que corren el programa en su propio proceso contra Postgres real; sin la orden fallan las dos que la usan con base. La tercera, sin base, comprueba que no enseña nada y pasa igual en los dos casos.
+- [x] 3.5 La orden de contraseña nueva. Cierra: las de 3.4 en verde. **2026-12-28:** en verde, en la misma corrida.
+- [x] 3.6 Pruebas primero: creada como servicio de Windows, la cuenta de sistema no deja contraseña en el registro y dice cómo pedirla. Cierra: falla contra el código anterior. **2026-12-28:** `Where_the_log_must_not_carry_it…`, al crear y al reiniciar; fallan los dos casos sin el cambio. Prueba la regla, no el servicio: que Windows la active se comprueba en 3.7 y 5.2.
+- [ ] 3.7 Correr como servicio de Windows, y 3.6 en verde. Cierra: `dotnet test` completo y el servicio en marcha en Windows. **2026-12-28, parcial:** `dotnet test` completo en Linux, 1089 en verde y compilación sin advertencias. Falta el servicio en marcha en Windows.
+- [ ] 3.8 Pruebas del servidor también en PostgreSQL 18 en la integración continua. Cierra: las dos versiones en verde. **2026-12-28, parcial:** en la PC de desarrollo, 1089 en verde en PostgreSQL 17.12 y 1089 en 18.7. El trabajo `server-on-postgres-18` está en `ci.yml`; falta verlo en verde en GitHub.
 
 ## 4. Instalador
 
