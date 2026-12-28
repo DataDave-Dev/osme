@@ -231,8 +231,6 @@ Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Public
 $shown = Install-WithScreens 'es' @('Acepto el acuerdo', 'Siguiente', 'Siguiente', 'Instalar', 'Finalizar') 'Copiar'
 Check 'it says that others cannot get in from a public network' ($shown.Text -match 'Windows tiene esta red como p')
 Check 'and opens the browser' (Wait-Until { Get-CimInstance Win32_Process | Where-Object CommandLine -match 'https://localhost:5080' })
-Start-Sleep 10
-try { Save-Desktop 'es-browser' } catch { Write-Output "no picture of the browser: $_" }
 Check 'the password it showed works' (Send (New-Session) Post /api/session @{ username = 'system'; password = $shown.Password }).ok
 
 Remove-Osme

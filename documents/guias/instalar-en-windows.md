@@ -23,6 +23,9 @@ No hay que instalar nada antes: OSME trae su propia base de datos. Si la máquin
 3. **Ábralo con doble clic.** Windows muestra "Windows protegió su PC", porque el instalador todavía no lleva una firma de pago. Elija **Más información** y luego **Ejecutar de todas formas**. Después Windows pide permiso para hacer cambios: acepte.
 4. **Acepte la licencia** y siga. La casilla "Permitir que otros equipos de la red usen OSME" viene marcada; quítela solo si nadie más va a entrar.
 5. **Anote la contraseña.** La última pantalla muestra la dirección de OSME, el usuario `system` y una contraseña temporal, con un botón para copiarla. No se vuelve a mostrar.
+
+   ![Última pantalla del instalador, con la dirección, el usuario y la contraseña temporal](../imagenes/instalador-listo.png)
+
 6. Al terminar se abre el navegador. Entre con `system` y esa contraseña, cámbiela por una suya y cree su empresa. El paso a paso está en [primer arranque](primer-arranque.md).
 
 OSME arranca solo con la máquina, aunque nadie inicie sesión en Windows. Para abrirlo después, está en el menú Inicio como **OSME**.

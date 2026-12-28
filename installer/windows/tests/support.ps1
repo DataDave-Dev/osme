@@ -89,7 +89,6 @@ function Invoke-AsGuest($Command) {
         -RedirectStandardOutput "$tried\guest.out" -RedirectStandardError "$tried\guest.err"
     if (-not $run.WaitForExit(60000)) {
         Write-Host "Left waiting: $Command"
-        try { Save-Desktop 'guest-left-waiting' } catch { Write-Host "No picture of it: $_" }
         taskkill.exe /T /F /PID $run.Id | Out-Null
         $run.WaitForExit()
     }
@@ -208,13 +207,6 @@ function Save-Screen($Name, $Button) {
         $canvas.ReleaseHdc($handle)
         $image.Save("$tried\$Name.png")
     }
-}
-
-function Save-Desktop($Name) {
-    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size
-    $image = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
-    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $size)
-    $image.Save("$tried\$Name.png")
 }
 
 # The password on the screen.
