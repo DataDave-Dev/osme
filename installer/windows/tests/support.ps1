@@ -97,6 +97,12 @@ function Invoke-AsGuest($Command) {
     Remove-Item "$tried\guest.out", "$tried\guest.err"
 }
 
+# Gives why it could not. Straight, because the console would have Windows ask for the password of an
+# administrator, and nobody would answer.
+function Open-AsGuest($Path) {
+    try { Start-Process $Path '/VERYSILENT' -Credential $guest -WorkingDirectory C:\ -Wait } catch { "$_" }
+}
+
 function Read-AsGuest($Path) {
     if (-not (Test-Path $Path)) { throw "There is no $Path" }
     (Invoke-AsGuest "type `"$Path`" >nul && echo it was read") -match 'it was read'

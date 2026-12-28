@@ -29,12 +29,8 @@ Start-Process "$out\osme-checks.exe" -ArgumentList '/VERYSILENT', "/RESULT=$trie
 CheckSame 'every rule holds' 'done' (Get-Content -Raw "$tried\checks.txt")
 
 Write-Output '--- When it must not install'
-# With a layer that keeps Windows from asking for an administrator, to see what the installer does without one.
 Copy-Item $installer C:\Users\Public\osme-setup.exe
-Write-Output "a picture of the desktop before anything: $(try { Save-Desktop 'desktop'; 'yes' } catch { "$_" })"
-$said = Invoke-AsGuest "set __COMPAT_LAYER=RunAsInvoker&& C:\Users\Public\osme-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /LANG=en /LOG=C:\Users\Public\guest.log"
-if (-not (Wait-Until { Test-Path C:\Users\Public\guest.log } 30)) { throw "The installer did not even start: $said" }
-Check 'without an administrator, it says so' (Wait-Until { (Get-Content -Raw C:\Users\Public\guest.log) -match 'administrator' } 30)
+Check 'Windows does not open it without an administrator' ((Open-AsGuest C:\Users\Public\osme-setup.exe) -match 'elevation')
 Check 'and nothing changed' (-not (Test-Path $program) -and -not (Test-Path $data) -and -not (Get-Service OSME* -ErrorAction Ignore))
 Invoke-AsGuest "mkdir $data&& echo mine> $data\mine.txt" | Out-Null
 Invoke-Setup $installer 'foreign-folder' -Expected 1
@@ -110,9 +106,7 @@ foreach ($file in $settings, "$data\data\osme-certificate.pfx", "$data\database\
 Write-Output '--- A new password from the Start menu'
 $process = (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 $shortcut = (Get-Item "$menu\OSME - *.lnk").FullName
-# Straight, because the console would have Windows ask for the password of an administrator, and nobody would answer.
-$refused = try { Start-Process "$program\osme-new-password.exe" '/VERYSILENT' -Credential $guest -WorkingDirectory C:\ -Wait } catch { "$_" }
-Check 'Windows does not open it without an administrator' ($refused -match 'elevation')
+Check 'Windows does not open it without an administrator' ((Open-AsGuest "$program\osme-new-password.exe") -match 'elevation')
 Start-Process $shortcut
 Save-Screen 'new-password-1' 'Create password'
 Push-Button 'Create password'
@@ -186,6 +180,21 @@ $holder.Stop()
 Invoke-Setup $broken 'repair-after-that'
 CheckSame 'opening it again keeps that copy' "$version.2-$today" (Get-ChildItem "$data\backup").Name
 Test-Kept 'and leaves it working'
+
+Write-Output '--- Back to the version before, with the copy, as the guide says'
+Set-Content "$data\data\made-after-updating.txt" 'x'
+Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall-to-go-back'
+New-Item -ItemType Directory C:\moved-away | Out-Null
+foreach ($folder in 'config', 'data', 'database') {
+    Move-Item "$data\$folder" C:\moved-away
+    Copy-Item -Recurse "$data\backup\$version.2-$today\$folder" $data
+}
+Invoke-Setup $newest 'back'
+CheckSame 'the version before is installed' "$version.2" (Get-Installed)
+Check 'with the data of then' (-not (Test-Path "$data\data\made-after-updating.txt"))
+Test-Kept 'and it works'
+Invoke-Setup $broken 'update-after-going-back'
+Test-Kept 'and can be updated again'
 
 Write-Output '--- Uninstalling and installing again'
 Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall'
