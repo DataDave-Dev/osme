@@ -156,6 +156,7 @@ try { Invoke-Setup $newer 'no-copy' -Expected 7 } finally { $inUse.Close(); Remo
 CheckSame 'when the copy fails, the version is the one there was' $version (Get-Content "$data\config\version")
 Check 'and nothing is left of the copy' (-not (Get-ChildItem "$data\backup"))
 Test-Kept 'and OSME works as it did'
+Check 'and starts with the machine' (-not (Get-Service OSME, OSME-PostgreSQL | Where-Object StartType -ne 'Automatic'))
 
 Invoke-Setup $newer 'update'
 CheckSame 'a newer one is installed' "$version.1" (Get-Installed)
@@ -180,7 +181,9 @@ $holder.Start()
 Invoke-Setup $broken 'update-that-does-not-start' -Expected 1
 Check 'when OSME does not start, it says where the copy is' ((Get-Content -Raw "$tried\update-that-does-not-start.log").Contains("$data\backup\$version.2-$today"))
 $holder.Stop()
+# With Windows about to bring it back, as it does with a service that falls.
 Invoke-Setup $broken 'repair-after-that'
+Check 'and both start with the machine again' (-not (Get-Service OSME, OSME-PostgreSQL | Where-Object StartType -ne 'Automatic'))
 CheckSame 'opening it again keeps that copy' "$version.2-$today" (Get-ChildItem "$data\backup").Name
 Test-Kept 'and leaves it working'
 

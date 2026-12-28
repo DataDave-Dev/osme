@@ -211,24 +211,31 @@ procedure StopService(Name: String);
 var
   Code: Integer;
 begin
+  if not HasService(Name) then exit;
+  // Disabled until StartService: one that had fallen is stopped, but Windows is about to bring it back,
+  // and with OSME comes its database, in the middle of what needed them stopped.
+  Exec(System('sc.exe'), 'config ' + Name + ' start= disabled', '', SW_HIDE, ewWaitUntilTerminated, Code);
   // Its answer is not looked at: it also ends badly when the service was already stopped.
-  if HasService(Name) then
-    Exec(System('net.exe'), 'stop ' + Name + ' /y', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(System('net.exe'), 'stop ' + Name + ' /y', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 procedure StartService(Name: String);
 begin
+  Run(System('sc.exe'), 'config ' + Name + ' start= auto');
   Run(System('net.exe'), 'start ' + Name);
 end;
 
 // OSME as it was, when it was stopped for something that in the end was not done.
 procedure StartAgain;
-var
-  Code: Integer;
 begin
-  // Its database starts with it. How it goes is not looked at: what is said is why nothing was done.
-  if HasService(Service) then
-    Exec(System('net.exe'), 'start ' + Service, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not HasService(Service) then exit;
+  try
+    StartService(DatabaseService);
+    StartService(Service);
+  except
+    // What is said is why nothing was done.
+    Log('OSME did not start again: ' + GetExceptionMessage);
+  end;
 end;
 
 procedure MakeDatabaseService;
@@ -476,12 +483,10 @@ end;
 // Files copied from a database at work are no copy. PostgreSQL takes this file away when it closes
 // well; if it fell it is still there, and starting it once more puts the data in order.
 procedure CloseDatabase;
-var
-  Code: Integer;
 begin
   if FileExists(DataPath('database\postmaster.pid')) and HasService(DatabaseService) then
   begin
-    Exec(System('net.exe'), 'start ' + DatabaseService, '', SW_HIDE, ewWaitUntilTerminated, Code);
+    StartService(DatabaseService);
     StopService(DatabaseService);
   end;
   if FileExists(DataPath('database\postmaster.pid')) then RaiseException(CustomMessage('DoesNotStop'));
