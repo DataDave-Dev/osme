@@ -142,6 +142,34 @@ Los decidió David De Leon (DataDave-Dev) el 2026-12-28, respondiendo preguntas 
 | c | Carpeta de la copia previa a actualizar | `backup\<versión>-<fecha>`, por ejemplo `backup\0.1.0-2026-12-28`. **Descartado:** solo la versión |
 | d | Registro de PostgreSQL | En `database\log`, un archivo por día de la semana que se reescribe solo. **Descartado:** el Visor de eventos, que cualquier usuario puede leer |
 
+### 19. Lo que cambió con la revisión independiente
+
+La revisión del 2026-12-28 dio un hallazgo crítico, tres altos, ocho medios y seis bajos. Los cuatro primeros se corrigieron sin preguntar, como manda `calidad.md`. Los demás los decidió David De Leon (DataDave-Dev) el 2026-12-28, uno por uno, respondiendo preguntas con opciones: **todos se corrigen ahora**.
+
+| # | Gravedad | Qué pasaba | Cómo queda |
+|---|---|---|---|
+| 1 y 2 | Crítico y alto | Un usuario sin permisos podía crear la carpeta de datos entre que el instalador la miraba y la usaba, y llegar a administrador. En Windows, el instalador adoptó la carpeta ajena | La carpeta nace ya cerrada, en una sola operación, y se comprueba antes de leer nada de ella |
+| 3 | Alto | Cada actualización o reparación abría los datos por un momento. En Windows, un usuario sin permisos leyó la clave de la base | Los permisos se ponen en una sola operación y nunca se quitan |
+| 4 | Alto | Una marca que no se pudo borrar hacía que la siguiente actualización borrara la base | La marca no cuenta si ya hay una versión anotada |
+| 5 | Medio | Al actualizar se borraba de `backup` una carpeta de otro | Solo se borra lo que se llama `<versión>-<fecha>` |
+| 6 | Medio | Los servicios podían quedar deshabilitados | Vuelven termine como termine el instalador. Solo se deshabilita el que ya se había caído, así que un corte de luz durante la copia no deja OSME apagado |
+| 7 | Medio | Windows espera 30 segundos a un servicio, y OSME respondía al final | Responde primero y se prepara después |
+| 8 | Medio | Si la primera instalación fallaba al final, la contraseña no se enseñaba | También sale en la pantalla de error |
+| 9 | Medio | Si PostgreSQL se caía, Windows no lo levantaba | OSME se cierra tras 60 segundos sin base, y Windows levanta los dos. PostgreSQL tiene 10 minutos para ordenar sus datos tras un corte de luz, en lugar de 60 segundos |
+| 10 | Medio | Windows podía dar a otro el puerto de la base al reiniciar | Se aparta al instalar y se suelta al desinstalar |
+| 11 | Medio | El certificado que se vuelve de confianza salía de una carpeta donde escribe el servicio | OSME lo entrega con `--certificate-to-trust`, y se niega si sirve para algo más que esta máquina. Ya no se escribe `osme-certificate.cer` |
+| 12 | Medio | Bastaba el dueño para dar por propia la carpeta de datos | También tiene que ser la misma carpeta, por su identificador en el disco |
+| 13 | Bajo | Dos instaladores a la vez | Solo uno; y la versión se compara otra vez justo antes de instalar |
+| 14 | Bajo | OSME podía dar la clave de la base sin cifrar | Solo acepta SCRAM |
+| 15 | Bajo | Acciones de GitHub fijadas por etiqueta | Fijadas por su commit, en el flujo del instalador |
+| 16 | Bajo | El Explorador deja a esa cuenta con permiso sobre los datos | Lo dice la guía, y el siguiente instalador lo quita |
+| 17 | Bajo | Actualizar pide reiniciar una y otra vez si OSME se desinstaló con la base mal cerrada | Al backlog |
+| 18 | Bajo | Archivos de idioma y flujo sin aviso de licencia | Lo llevan |
+
+Autorizó además, el mismo día: reparar con la misma versión pide los mismos 2 GB libres que instalar, y en el Visor de eventos el origen es `Osme.Host`.
+
+**Descartado:** quitar las acciones de recuperación de Windows en lugar de deshabilitar el servicio: medido, no cancela un reinicio que ya estaba pendiente.
+
 ## Risks / Trade-offs
 
 - **[Riesgo] La máquina de GitHub no se parece a la PC de una oficina.** → Lo que no demuestra está en la lista de la decisión 15 y lo prueba David.

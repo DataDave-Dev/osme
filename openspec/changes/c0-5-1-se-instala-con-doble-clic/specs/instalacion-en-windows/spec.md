@@ -4,7 +4,7 @@
 
 El instalador SHALL ser un solo archivo que deje funcionando el servidor, su base de datos y el módulo de TI interno, sin pedir que se instale ni se descargue nada más. Al terminar SHALL abrir el navegador en la dirección de OSME.
 
-OSME SHALL arrancar con la máquina, sin que nadie inicie sesión en Windows.
+OSME SHALL arrancar con la máquina, sin que nadie inicie sesión en Windows, y levantarse solo si él o su base de datos se caen.
 
 El instalador SHALL mostrarse en español o en inglés, según el idioma de Windows, con la opción de cambiarlo.
 
@@ -17,6 +17,10 @@ El instalador SHALL mostrarse en español o en inglés, según el idioma de Wind
 #### Scenario: Después de reiniciar
 - **WHEN** la máquina se reinicia y nadie inicia sesión en Windows
 - **THEN** OSME atiende en la misma dirección, con los mismos datos
+
+#### Scenario: Se cae la base de datos
+- **WHEN** la base de datos de OSME se detiene por una falla
+- **THEN** la base y OSME vuelven a funcionar sin que nadie haga nada
 
 #### Scenario: La máquina ya tiene otro PostgreSQL
 - **WHEN** se instala OSME donde ya hay un PostgreSQL en marcha
@@ -38,6 +42,10 @@ El instalador SHALL comprobar la versión de Windows, el procesador, el permiso 
 #### Scenario: Windows no soportado
 - **WHEN** se abre en un Windows anterior al 10, en un Server anterior al 2022, o en un procesador que no es Intel o AMD de 64 bits
 - **THEN** no instala y dice qué hace falta
+
+#### Scenario: Carpeta de datos ajena
+- **WHEN** la carpeta de datos de OSME ya existe y no la creó OSME
+- **THEN** no instala, dice qué carpeta es y no toca lo que tiene dentro
 
 #### Scenario: Sin espacio
 - **WHEN** no hay espacio suficiente en el disco

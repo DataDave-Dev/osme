@@ -21,7 +21,7 @@ No hay que instalar nada antes: OSME trae su propia base de datos. Si la máquin
 
    Si lo que aparece no es igual a la huella de la página, bórrelo y no lo abra.
 3. **Ábralo con doble clic.** Windows muestra "Windows protegió su PC", porque el instalador todavía no lleva una firma de pago. Elija **Más información** y luego **Ejecutar de todas formas**. Después Windows pide permiso para hacer cambios: acepte.
-4. **Acepte la licencia** y siga. La casilla "Permitir que otros equipos de la red usen OSME" viene marcada; quítela solo si nadie más va a entrar.
+4. **Elija el idioma, acepte la licencia** y siga. La casilla "Permitir que otros equipos de la red usen OSME" viene marcada; quítela solo si nadie más va a entrar.
 5. **Anote la contraseña.** La última pantalla muestra la dirección de OSME, el usuario `system` y una contraseña temporal, con un botón para copiarla. No se vuelve a mostrar.
 
    ![Última pantalla del instalador, con la dirección, el usuario y la contraseña temporal](../imagenes/instalador-listo.png)
@@ -50,6 +50,8 @@ Descargue la versión nueva y ábrala igual que la primera vez, sin quitar la an
 
 Antes de cambiar nada, el instalador copia los datos en `C:\ProgramData\OSME\backup`, en una carpeta con la versión y la fecha, por ejemplo `0.1.0-2026-12-28`. Guarda solo la última copia. Si la copia no se puede hacer, no actualiza y OSME sigue como estaba.
 
+**Si se va la luz mientras actualiza**, encienda la máquina y abra otra vez el instalador de la versión nueva: termina lo que faltaba.
+
 Esa copia es para volver atrás si una actualización sale mal. **No sustituye a sus respaldos**: está en el mismo disco que los datos.
 
 ## Reparar
@@ -62,11 +64,13 @@ Solo si una actualización salió mal. Se pierde lo que se haya registrado despu
 
 1. Desinstale OSME. Los datos se quedan.
 2. Abra `C:\ProgramData\OSME`. Windows pide permiso de administrador.
-3. Saque de ahí las carpetas `config`, `data` y `database`: muévalas a otro lugar, no las borre todavía.
+3. Saque de ahí las carpetas `config`, `data` y `database`: muévalas **fuera de `C:\ProgramData\OSME`**, no las borre todavía.
 4. Entre a `backup`, a la carpeta de la versión anterior, y copie sus tres carpetas `config`, `data` y `database` a `C:\ProgramData\OSME`.
 5. Abra el instalador de la versión anterior.
 
 Compruebe que OSME abre y que están sus datos antes de borrar lo que movió en el paso 3.
+
+Cuando Windows pide permiso para abrir `C:\ProgramData\OSME`, le deja a su cuenta la entrada abierta para siempre. El instalador del paso 5 la vuelve a cerrar. Si solo entró a mirar, abra el instalador de la versión que tiene: hace lo mismo.
 
 ## Quitar OSME
 
@@ -82,7 +86,8 @@ Para borrarlos también, después de desinstalar borre esa carpeta. No se pueden
 | Datos | `C:\ProgramData\OSME`: `config`, `data` (adjuntos y certificado), `database` y `backup`. Solo los leen los administradores |
 | Servicios | `OSME` y `OSME-PostgreSQL`, cada uno con su propia cuenta |
 | Puerto | 5080, o el siguiente libre. Está en `config\osme.json` |
-| Base de datos | PostgreSQL 18 en un puerto desde el 54320, solo para la misma máquina |
+| Base de datos | PostgreSQL 18 en un puerto desde el 54320, solo para la misma máquina. Ese puerto queda apartado en Windows |
+| Si se cae | Windows levanta OSME solo. Si lo que se cae es la base, OSME se cierra al minuto y Windows levanta los dos |
 | Mensajes de OSME | Visor de eventos, Registros de Windows, Aplicación, origen `Osme.Host` |
 | Mensajes de la base | `database\log`, un archivo por día de la semana |
-| Instalar sin pantallas | `osme-setup-<versión>-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /LOG="C:\osme.log"`. Termina en 0 si OSME quedó funcionando. La contraseña se pide después: desde el menú Inicio, o en una terminal de administrador con `"C:\Program Files\OSME\server\Osme.Host.exe" --settings-file C:\ProgramData\OSME\config\osme.json --issue-system-password` |
+| Instalar sin pantallas | `osme-setup-<versión>-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /LOG="C:\osme.log"`. Termina en 0 si OSME quedó funcionando. La contraseña se pide después: desde el menú Inicio, o en una terminal de administrador (PowerShell) con `& "C:\Program Files\OSME\server\Osme.Host.exe" --settings-file C:\ProgramData\OSME\config\osme.json --issue-system-password` |

@@ -271,7 +271,8 @@ Invoke-Setup $broken 'install-again' '/MERGETASKS=!network'
 Check 'without the box, no rule' (-not (Get-NetFirewallRule -DisplayName OSME -ErrorAction Ignore))
 Check 'system signs in with the password it had' (Send (New-Session) Post /api/session @{ username = 'system'; password = $own }).ok
 Test-Kept 'with the same data'
-$shown = Install-WithScreens $broken 'again' @('I accept the agreement', 'Next', 'Next', 'Install', 'Finish')
+# Windows is in English, and that is what it proposes.
+$shown = Install-WithScreens $broken 'again' @('OK', 'I accept the agreement', 'Next', 'Next', 'Install', 'Finish')
 Check 'the last screen shows no password, and says which accounts to use' (-not $shown.Password -and $shown.Text -match 'the accounts you already had')
 $taker.Stop()
 
@@ -299,7 +300,7 @@ Check 'the password it showed works' (Send (New-Session) Post /api/session @{ us
 $key = Get-Key
 Remove-Osme
 Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private
-$shown = Install-WithScreens $installer 'en' @('I accept the agreement', 'Next', 'Next', 'Install', 'Finish') 'Copy'
+$shown = Install-WithScreens $installer 'en' @('OK', 'I accept the agreement', 'Next', 'Next', 'Install', 'Finish') 'Copy'
 Check 'and says nothing of it from a private one' ($shown.Text -notmatch 'has this network as public')
 Check 'the password it showed works' (Send (New-Session) Post /api/session @{ username = 'system'; password = $shown.Password }).ok
 Check 'each installation has a key of its own for its database' ($key -and (Get-Key) -ne $key)

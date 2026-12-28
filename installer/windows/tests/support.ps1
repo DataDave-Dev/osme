@@ -182,7 +182,7 @@ public static class Screens
         {
             var kind = new StringBuilder(256);
             GetClassName(window, kind, 256);
-            if (kind.ToString() == "TWizardForm" && IsWindowVisible(window)) found.Add(window);
+            if (kind.ToString() is "TWizardForm" or "TSelectLanguageForm" && IsWindowVisible(window)) found.Add(window);
             return true;
         }, 0);
         return found;

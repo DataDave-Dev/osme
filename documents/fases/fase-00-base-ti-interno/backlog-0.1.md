@@ -127,6 +127,10 @@ Llevado aquí el 2026-12-26 por la revisión independiente de los arreglos de lo
 - **Enter mantenido en un botón que no envía un formulario repite la acción.** En la lista de Usuarios, dejar oprimido Enter sobre "Sí, desactivar" vuelve a enviar tras cada rechazo hasta soltar la tecla; en "Desbloquear" sale un solo envío, pero el menú "Más" se abre y se cierra solo. No duplica ni bloquea nada. Contarlo como una pulsación en todos los botones quitaría la repetición de "Subir" y "Bajar" de los catálogos y del calendario, donde puede servir. Sin change asignado; sin issue todavía.
 - **"Desactivar cuenta" deja el cursor en ninguna parte.** Al elegirla en el menú "Más" con el teclado, aparece la confirmación pero el cursor no pasa a ella. Es anterior a estos arreglos. Sin change asignado; sin issue todavía.
 
+Llevado aquí el 2026-12-28 por la revisión independiente del change `0-5-1`. No impide cerrarlo.
+
+- **Actualizar puede pedir que se reinicie el equipo una y otra vez** si OSME se desinstaló con su base de datos mal cerrada, y después se abre un instalador más nuevo. Salida: instalar primero la misma versión que había, y luego la nueva. Sin change asignado; sin issue todavía.
+
 ## Para las notas del release 0.1
 
 Lo que quien actualiza o instala tiene que saber y no se ve en pantalla. Se junta aquí hasta que se prepare el release (David De Leon, DataDave-Dev, 2026-12-02); el release se lanza como dice [proceso/releases.md](../../proceso/releases.md).
