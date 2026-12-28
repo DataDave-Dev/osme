@@ -30,8 +30,8 @@ CheckSame 'every rule holds' 'done' (Get-Content -Raw "$tried\checks.txt")
 
 Write-Output '--- When it must not install'
 Copy-Item $installer C:\Users\Public\osme-setup.exe
-Check 'Windows does not open it without an administrator' ((Open-AsGuest C:\Users\Public\osme-setup.exe) -match 'elevation')
-Check 'and nothing changed' (-not (Test-Path $program) -and -not (Test-Path $data) -and -not (Get-Service OSME* -ErrorAction Ignore))
+Check 'Windows asks for an administrator' (Test-AsksForAdministrator C:\Users\Public\osme-setup.exe)
+Check 'and without one nothing changes' (-not (Test-Path $program) -and -not (Test-Path $data) -and -not (Get-Service OSME* -ErrorAction Ignore))
 Invoke-AsGuest "mkdir $data&& echo mine> $data\mine.txt" | Out-Null
 Invoke-Setup $installer 'foreign-folder' -Expected 1
 Check 'a folder OSME did not make stays as it was' ((Get-ChildItem $data).Name -eq 'mine.txt' -and -not (Test-Path $program))
@@ -106,7 +106,8 @@ foreach ($file in $settings, "$data\data\osme-certificate.pfx", "$data\database\
 Write-Output '--- A new password from the Start menu'
 $process = (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 $shortcut = (Get-Item "$menu\OSME - *.lnk").FullName
-Check 'Windows does not open it without an administrator' ((Open-AsGuest "$program\osme-new-password.exe") -match 'elevation')
+Check 'Windows asks for an administrator' (Test-AsksForAdministrator "$program\osme-new-password.exe")
+Check 'and without one the password is the same' (Send (New-Session) Post /api/session @{ username = 'system'; password = $own }).ok
 Start-Process $shortcut
 Save-Screen 'new-password-1' 'Create password'
 Push-Button 'Create password'

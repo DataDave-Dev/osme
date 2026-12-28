@@ -97,10 +97,19 @@ function Invoke-AsGuest($Command) {
     Remove-Item "$tried\guest.out", "$tried\guest.err"
 }
 
-# Gives why it could not. Straight, because the console would have Windows ask for the password of an
-# administrator, and nobody would answer.
-function Open-AsGuest($Path) {
-    try { Start-Process $Path '/VERYSILENT' -Credential $guest -WorkingDirectory C:\ -Wait } catch { "$_" }
+# Whether Windows asks for an administrator to open it. Nobody answers: it is closed, as saying no.
+function Test-AsksForAdministrator($Path) {
+    $how = [Diagnostics.ProcessStartInfo]::new($Path, '/VERYSILENT /SUPPRESSMSGBOXES')
+    $how.UseShellExecute = $false
+    $how.WorkingDirectory = 'C:\'
+    $how.UserName = $guest.UserName
+    $how.Password = $guest.Password
+    $how.Environment['TEMP'] = $how.Environment['TMP'] = 'C:\Users\Public'
+    $run = [Diagnostics.Process]::Start($how)
+    $asks = Wait-Until { Get-Process consent -ErrorAction Ignore } 30
+    if ($asks) { Stop-Process -Name consent -Force }
+    if (-not $run.WaitForExit(30000)) { taskkill.exe /T /F /PID $run.Id | Out-Null }
+    $asks
 }
 
 function Read-AsGuest($Path) {
