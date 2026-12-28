@@ -26,12 +26,12 @@ Se prueba en una máquina `windows-2025` de GitHub, con un flujo de trabajo de p
 - [x] 3.5 La orden de contraseña nueva. Cierra: las de 3.4 en verde. **2026-12-28:** en verde, en la misma corrida.
 - [x] 3.6 Pruebas primero: creada como servicio de Windows, la cuenta de sistema no deja contraseña en el registro y dice cómo pedirla. Cierra: falla contra el código anterior. **2026-12-28:** `Where_the_log_must_not_carry_it…`, al crear y al reiniciar; fallan los dos casos sin el cambio. Prueba la regla, no el servicio: que Windows la active se comprueba en 3.7 y 5.2.
 - [ ] 3.7 Correr como servicio de Windows, y 3.6 en verde. Cierra: `dotnet test` completo y el servicio en marcha en Windows. **2026-12-28, parcial:** `dotnet test` completo en Linux, 1089 en verde y compilación sin advertencias. Falta el servicio en marcha en Windows.
-- [ ] 3.8 Pruebas del servidor también en PostgreSQL 18 en la integración continua. Cierra: las dos versiones en verde. **2026-12-28, parcial:** en la PC de desarrollo, 1089 en verde en PostgreSQL 17.12 y 1089 en 18.7. El trabajo `server-on-postgres-18` está en `ci.yml`; falta verlo en verde en GitHub.
+- [x] 3.8 Pruebas del servidor también en PostgreSQL 18 en la integración continua. Cierra: las dos versiones en verde. **2026-12-28:** en la PC de desarrollo, 1089 en verde en PostgreSQL 17.12 y 1089 en 18.7. En GitHub, `build-and-test` (17) y `server-on-postgres-18` en verde, corrida 52320974417.
 
 ## 4. Instalador
 
-- [ ] 4.1 Compilar el instalador con un solo comando: servidor autocontenido, interfaz, TI interno y PostgreSQL con su huella comprobada. Cierra: el `.exe` y su peso; una huella cambiada detiene la compilación.
-- [ ] 4.2 Comprobaciones previas: Windows, procesador, permiso y espacio. Cierra: cada caso probado con valores simulados.
+- [x] 4.1 Compilar el instalador con un solo comando: servidor autocontenido, interfaz, TI interno y PostgreSQL con su huella comprobada. Cierra: el `.exe` y su peso; una huella cambiada detiene la compilación. **2026-12-28** (corrida 52321731283 de `installer`): `installer/windows/build.ps1` deja `osme-setup-0.1.0-x64.exe`, 62.6 MB. Con otra huella se detiene diciendo la esperada y la encontrada, y no deja `.exe`.
+- [ ] 4.2 Comprobaciones previas: Windows, procesador, permiso y espacio. Cierra: cada caso probado con valores simulados. **2026-12-28, parcial:** 19 casos simulados en `installer/windows/tests/checks.iss`; con dos reglas cambiadas a propósito fallan los tres que deben. Falta probar que sin permiso de administrador no instala.
 - [ ] 4.3 Instalar: carpetas y permisos, clave al azar, base, servicios y puertos libres. Cierra: OSME atiende tras una instalación silenciosa.
 - [ ] 4.4 Casilla de la red, regla del cortafuegos y aviso de red pública. Cierra: la regla con sus perfiles, y ninguna sin la casilla.
 - [ ] 4.5 Certificado de confianza, y su cambio al reparar. Cierra: uno solo registrado después de renovarlo.

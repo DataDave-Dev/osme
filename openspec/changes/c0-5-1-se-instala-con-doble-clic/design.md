@@ -117,6 +117,20 @@ Las nueve propuestas del agente, autorizadas sin cambios por David De Leon (Data
 | h | Descarga de PostgreSQL al compilar | Del sitio que enlaza postgresql.org, y se rechaza si su huella SHA-256 no es la anotada en el repositorio |
 | i | Licencias | El instalador muestra la LGPL y deja en la carpeta del programa los avisos de PostgreSQL, .NET, Inno Setup y demás componentes |
 
+### 17. Valores del instalador, autorizados
+
+Los decidió David De Leon (DataDave-Dev) el 2026-12-28, respondiendo preguntas con opciones, antes de construir de la tarea 4.2 en adelante:
+
+| # | Qué | Valor |
+|---|---|---|
+| a | Espacio libre para una instalación nueva | 2 GB. Al actualizar se suma lo que pese la copia de los datos. **Descartado:** 1 GB; 5 GB |
+| b | Idioma si Windows no está en español ni en inglés | Inglés. **Descartado:** español |
+| c | Icono del instalador y de los accesos | El logo de OSME, en un `.ico` hecho desde `brand/osme/osme-logo.svg`. **Descartado:** el de Inno Setup |
+| d | Dónde busca puerto libre | Del 5080 al 5179 para OSME y del 54320 al 54419 para su base. Si no hay ninguno, no instala y lo dice |
+| e | Cuánto espera a que OSME responda | Hasta 60 segundos antes de decir que no arrancó |
+| f | Dónde va la lógica | Toda dentro de Inno Setup, sin scripts de PowerShell |
+| g | Editor en la lista de programas de Windows | `OSME` |
+
 ## Risks / Trade-offs
 
 - **[Riesgo] La máquina de GitHub no se parece a la PC de una oficina.** → Lo que no demuestra está en la lista de la decisión 15 y lo prueba David.
