@@ -3,6 +3,7 @@ name: installer
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
@@ -17,6 +18,12 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+
+      - name: The tag is the version of the code
+        if: github.ref_type == 'tag'
+        run: |
+          $version = ([xml](Get-Content -Raw Directory.Build.props)).SelectSingleNode('//Version').InnerText
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw "The tag is $env:GITHUB_REF_NAME and the code is of the version $version." }
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -44,6 +51,7 @@ jobs:
         run: ./installer/windows/build.ps1
 
       - name: Try it
+        timeout-minutes: 25
         run: ./installer/windows/test.ps1
 
       # The screens, for whoever reviews the change, and what each installation wrote.
@@ -52,3 +60,32 @@ jobs:
         with:
           name: installer-tried
           path: artifacts/installer/tried
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: installer
+          path: artifacts/installer/osme-setup-*-x64.exe
+          if-no-files-found: error
+
+  # Never published from here: a developer reviews the draft and publishes it (decision 0047).
+  draft:
+    if: github.ref_type == 'tag'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+
+      - name: Leave the release as a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          { echo 'SHA-256:'; echo '```'; sha256sum osme-setup-*-x64.exe; echo '```'; } > notes.md
+          # A pre-release while the version is 0.x (documents/proceso/releases.md).
+          gh release create "$GITHUB_REF_NAME" osme-setup-*-x64.exe --draft --prerelease --verify-tag \
+            --title "OSME ${GITHUB_REF_NAME#v}" --notes-file notes.md

@@ -31,11 +31,9 @@ CheckSame 'every rule holds' 'done' (Get-Content -Raw "$tried\checks.txt")
 Write-Output '--- When it must not install'
 # With a layer that keeps Windows from asking for an administrator, to see what the installer does without one.
 Copy-Item $installer C:\Users\Public\osme-setup.exe
-Invoke-AsGuest 'whoami & echo TEMP=%TEMP% & echo PROFILE=%USERPROFILE% & icacls C:\Users\Public\osme-setup.exe & echo x> %TEMP%\probe & echo wrote %errorlevel%'
-Invoke-AsGuest "set __COMPAT_LAYER=RunAsInvoker&& C:\Users\Public\osme-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /LANG=en /LOG=C:\Users\Public\guest.log & echo ended %errorlevel%"
-Start-Sleep 5
-Get-ChildItem C:\Users\Public -File | ForEach-Object FullName
-if (Test-Path C:\Users\Public\guest.log) { Get-Content C:\Users\Public\guest.log }
+$said = Invoke-AsGuest "set __COMPAT_LAYER=RunAsInvoker&& start /wait C:\Users\Public\osme-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /LANG=en /LOG=C:\Users\Public\guest.log"
+if (-not (Test-Path C:\Users\Public\guest.log)) { throw "The installer did not even start: $said" }
+Check 'without an administrator, it says so' ((Get-Content -Raw C:\Users\Public\guest.log) -match 'administrator')
 Check 'and nothing changed' (-not (Test-Path $program) -and -not (Test-Path $data) -and -not (Get-Service OSME* -ErrorAction Ignore))
 Invoke-AsGuest "mkdir $data&& echo mine> $data\mine.txt" | Out-Null
 Invoke-Setup $installer 'foreign-folder' -Expected 1
@@ -111,7 +109,8 @@ foreach ($file in $settings, "$data\data\osme-certificate.pfx", "$data\database\
 Write-Output '--- A new password from the Start menu'
 $process = (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 $shortcut = (Get-Item "$menu\OSME - *.lnk").FullName
-$refused = Invoke-AsGuest '"C:\Program Files\OSME\osme-new-password.exe" /VERYSILENT'
+# Straight, because the console would have Windows ask for the password of an administrator, and nobody would answer.
+$refused = try { Start-Process "$program\osme-new-password.exe" '/VERYSILENT' -Credential $guest -WorkingDirectory C:\ -Wait } catch { "$_" }
 Check 'Windows does not open it without an administrator' ($refused -match 'elevation')
 Start-Process $shortcut
 Save-Screen 'new-password-1' 'Create password'

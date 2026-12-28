@@ -82,10 +82,16 @@ New-LocalUser osme-guest -Password $secret | Out-Null
 Add-LocalGroupMember Users osme-guest
 $guest = [pscredential]::new('osme-guest', $secret)
 
-# Gives what it said, errors included.
+# Gives what it said, errors included. It takes this environment, whose temporary folder is not theirs;
+# and nobody will answer if a window is left waiting, so it has a minute.
 function Invoke-AsGuest($Command) {
-    Start-Process cmd.exe -ArgumentList "/c $Command" -Credential $guest -WorkingDirectory C:\ -Wait `
+    $run = Start-Process cmd.exe -ArgumentList "/c set TEMP=C:\Users\Public&& set TMP=C:\Users\Public&& $Command" -Credential $guest -WorkingDirectory C:\ -PassThru `
         -RedirectStandardOutput "$tried\guest.out" -RedirectStandardError "$tried\guest.err"
+    if (-not $run.WaitForExit(60000)) {
+        Save-Screen 'guest-left-waiting'
+        taskkill.exe /T /F /PID $run.Id | Out-Null
+        $run.WaitForExit()
+    }
     "$(Get-Content -Raw "$tried\guest.out")$(Get-Content -Raw "$tried\guest.err")"
     Remove-Item "$tried\guest.out", "$tried\guest.err"
 }
