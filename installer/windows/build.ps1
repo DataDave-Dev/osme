@@ -37,7 +37,7 @@ if ($found -ne $PostgresSha256) {
     throw "The PostgreSQL that was downloaded is not the expected one. SHA-256 expected: $PostgresSha256; found: $found."
 }
 # Only what the server needs; the rest of the file is pgAdmin, documentation and headers.
-tar.exe -xf $zip -C $files pgsql/bin pgsql/lib pgsql/share
+tar.exe -xf $zip -C $files pgsql/bin pgsql/lib pgsql/share pgsql/server_license.txt pgsql/commandlinetools_3rd_party_licenses.txt
 Rename-Item "$files\pgsql" postgresql
 Remove-Item "$files\postgresql\bin\*" -Include 'stackbuilder.exe', 'wx*.dll'
 
@@ -60,6 +60,38 @@ dotnet build "$repo\src\Modules\ItDesk" --configuration Release
 # By name: the folder may also hold packages somebody is trying out.
 New-Item -ItemType Directory "$files\packages" | Out-Null
 Copy-Item -Recurse "$repo\artifacts\packages\Osme.Modules.ItDesk" "$files\packages\Osme.Modules.ItDesk"
+
+Write-Output '--- Licenses of what goes inside'
+$licenses = "$files\licenses"
+# Here are the ones of the components that do not bring theirs.
+Copy-Item -Recurse "$PSScriptRoot\licenses" $licenses
+
+# A component without a license to show stops the build: whoever adds one adds its license too.
+function Add-License($Name, $Folder) {
+    $Name = $Name -replace '/', '-'
+    $found = Get-ChildItem $Folder -File | Where-Object Name -match '^(LICENSE|NOTICE)'
+    if (-not $found -and -not (Test-Path "$licenses\$Name.txt")) { throw "$Name has no license to show: add it to installer/windows/licenses." }
+    foreach ($file in $found) { Copy-Item $file "$licenses\$Name - $($file.BaseName).txt" }
+}
+
+Copy-Item "$repo\LICENSE" "$licenses\OSME.txt"
+Copy-Item "$repo\LICENSE.GPL" "$licenses\GPL.txt"
+Move-Item "$files\postgresql\server_license.txt" "$licenses\PostgreSQL.txt"
+Move-Item "$files\postgresql\commandlinetools_3rd_party_licenses.txt" "$licenses\PostgreSQL - what it uses.txt"
+$dotnet = Split-Path (Get-Command dotnet).Source
+Copy-Item "$dotnet\LICENSE.txt" "$licenses\.NET.txt"
+Copy-Item "$dotnet\ThirdPartyNotices.txt" "$licenses\.NET - what it uses.txt"
+Copy-Item "${env:ProgramFiles(x86)}\Inno Setup 6\license.txt" "$licenses\Inno Setup.txt"
+Copy-Item "$repo\src\web\src\fonts\OFL.txt" "$licenses\Public Sans.txt"
+
+# What starts with Microsoft or System is of .NET.
+$cache = (dotnet nuget locals global-packages --list) -replace '^global-packages: ', ''
+$libraries = (Get-Content -Raw "$files\server\Osme.Host.deps.json" | ConvertFrom-Json).libraries.PSObject.Properties
+foreach ($library in $libraries | Where-Object { $_.Value.type -eq 'package' -and $_.Name -notmatch '^(Microsoft|System)\.' }) {
+    Add-License ($library.Name -split '/')[0] (Join-Path $cache $library.Value.path)
+}
+$packages = pnpm --dir "$repo\src\web" licenses list --prod --json | ConvertFrom-Json
+foreach ($package in $packages.PSObject.Properties.Value) { Add-License $package.name $package.paths[0] }
 
 Write-Output '--- Installer'
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"

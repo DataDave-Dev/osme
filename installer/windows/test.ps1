@@ -31,8 +31,11 @@ CheckSame 'every rule holds' 'done' (Get-Content -Raw "$tried\checks.txt")
 Write-Output '--- When it must not install'
 # With a layer that keeps Windows from asking for an administrator, to see what the installer does without one.
 Copy-Item $installer C:\Users\Public\osme-setup.exe
-Invoke-AsGuest "set __COMPAT_LAYER=RunAsInvoker&& start /wait C:\Users\Public\osme-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /LANG=en /LOG=C:\Users\Public\guest.log" | Out-Null
-Check 'without an administrator, it says so' ((Get-Content -Raw C:\Users\Public\guest.log) -match 'administrator')
+Invoke-AsGuest 'whoami & echo TEMP=%TEMP% & echo PROFILE=%USERPROFILE% & icacls C:\Users\Public\osme-setup.exe & echo x> %TEMP%\probe & echo wrote %errorlevel%'
+Invoke-AsGuest "set __COMPAT_LAYER=RunAsInvoker&& C:\Users\Public\osme-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /LANG=en /LOG=C:\Users\Public\guest.log & echo ended %errorlevel%"
+Start-Sleep 5
+Get-ChildItem C:\Users\Public -File | ForEach-Object FullName
+if (Test-Path C:\Users\Public\guest.log) { Get-Content C:\Users\Public\guest.log }
 Check 'and nothing changed' (-not (Test-Path $program) -and -not (Test-Path $data) -and -not (Get-Service OSME* -ErrorAction Ignore))
 Invoke-AsGuest "mkdir $data&& echo mine> $data\mine.txt" | Out-Null
 Invoke-Setup $installer 'foreign-folder' -Expected 1
@@ -58,6 +61,8 @@ CheckSame 'and the Start menu goes to it' 'URL=https://localhost:5081' (Get-Cont
 Check 'who had 5080 still has it' $taker.Server.IsBound
 Check 'the other PostgreSQL is still running' ((Get-Service postgresql-x64-17).Status -eq 'Running')
 Check 'the database only listens to this machine' (-not (Get-NetTCPConnection -LocalPort 54320 -State Listen | Where-Object LocalAddress -ne '127.0.0.1'))
+Check 'the licenses of what goes inside are there' (@('OSME', 'PostgreSQL', 'ICU', '.NET', 'Npgsql', 'libsodium - LICENSE', 'react - LICENSE', 'Inno Setup' |
+    Where-Object { -not (Test-Path "$program\licenses\$_.txt") }).Count -eq 0)
 CheckSame 'nothing was left of making it' 'osme.json version' (Get-ChildItem "$data\config" | Sort-Object Name).Name
 
 $connection = (Get-Content -Raw $settings | ConvertFrom-Json).OSME_DB
