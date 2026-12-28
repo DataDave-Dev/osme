@@ -268,3 +268,64 @@ begin
     Sleep(1000);
   end;
 end;
+
+// --- The network ---
+
+procedure CloseNetwork;
+var
+  Code: Integer;
+begin
+  // Its answer is not looked at: it also ends badly when there was no rule.
+  Exec(System('netsh.exe'), 'advfirewall firewall delete rule name=' + Service, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+// Lets the other machines of a private or domain network reach OSME; never those of a public one.
+procedure OpenNetwork(Port: Integer);
+begin
+  CloseNetwork;
+  Run(System('netsh.exe'), 'advfirewall firewall add rule name=' + Service + ' dir=in action=allow protocol=TCP localport=' + IntToStr(Port)
+    + ' profile=private,domain program=' + InQuotes(ExpandConstant('{app}\server\Osme.Host.exe')));
+end;
+
+// Whether Windows takes every network this machine is on for a public one, where the rule does not hold.
+function IsOnlyOnPublicNetworks: Boolean;
+var
+  Firewall: Variant;
+  Kinds: Integer;
+begin
+  Result := False;
+  try
+    Firewall := CreateOleObject('HNetCfg.FwPolicy2');
+    // 1, domain; 2, private; 4, public. More than one when the machine is on several.
+    Kinds := Firewall.CurrentProfileTypes;
+    Result := (Kinds and 3) = 0;
+  except
+    Log('The kind of network is not known: ' + GetExceptionMessage);
+  end;
+end;
+
+// --- The certificate ---
+
+// Only the one this installer added, which is noted when it is.
+procedure StopTrusting;
+var
+  Certificate: String;
+  Code: Integer;
+begin
+  if not RegQueryStringValue(HKLM, 'SOFTWARE\OSME', 'TrustedCertificate', Certificate) then exit;
+  Exec(System('certutil.exe'), '-delstore Root ' + Certificate, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  RegDeleteValue(HKLM, 'SOFTWARE\OSME', 'TrustedCertificate');
+  RegDeleteKeyIfEmpty(HKLM, 'SOFTWARE\OSME');
+end;
+
+// The browsers of this machine take the certificate OSME is using for a good one, and no other of OSME.
+procedure TrustCertificate;
+var
+  Path: String;
+begin
+  Path := DataPath('data\osme-certificate.cer');
+  StopTrusting;
+  Run(System('certutil.exe'), '-f -addstore Root ' + InQuotes(Path));
+  // Windows calls a certificate by this fingerprint.
+  RegWriteStringValue(HKLM, 'SOFTWARE\OSME', 'TrustedCertificate', GetSHA1OfFile(Path));
+end;

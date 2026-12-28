@@ -33,6 +33,9 @@ SolidCompression=yes
 Name: en; MessagesFile: "compiler:Default.isl,texts.en.isl"
 Name: es; MessagesFile: "compiler:Languages\Spanish.isl,texts.es.isl"
 
+[Tasks]
+Name: network; Description: "{cm:FromOtherMachines}"
+
 [Files]
 Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -41,9 +44,13 @@ Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs crea
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\EventLog\Application\Osme.Host"; ValueType: expandsz; ValueName: "EventMessageFile"; ValueData: "{app}\server\System.Diagnostics.EventLog.Messages.dll"; Flags: uninsdeletekey
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\EventLog\Application\Osme.Host"; ValueType: dword; ValueName: "TypesSupported"; ValueData: "7"
 
+[Run]
+Filename: "{code:Address}"; Description: "{cm:OpenOsme}"; Flags: postinstall shellexec nowait skipifsilent; Check: Works
+
 [Code]
 #include "checks.iss"
 #include "steps.iss"
+#include "password-panel.iss"
 
 var
   Port, DatabasePort: Integer;
@@ -148,6 +155,19 @@ begin
   MakeServerService;
   Run(System('net.exe'), 'start ' + Service);
   if not Answers(Port) then RaiseException(CustomMessage('DoesNotAnswer'));
+
+  if WizardIsTaskSelected('network') then OpenNetwork(Port) else CloseNetwork;
+  TrustCertificate;
+end;
+
+function Address(Param: String): String;
+begin
+  Result := 'https://localhost:' + IntToStr(Port);
+end;
+
+function Works: Boolean;
+begin
+  Result := Problem = '';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -160,6 +180,40 @@ begin
     Log('OSME was left without working: ' + Problem);
     Say(FmtMessage(CustomMessage('DoesNotWork'), [Problem]), mbCriticalError, MB_OK, IDOK);
   end;
+end;
+
+// The last screen: where OSME is, and how to get in.
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Body: TNewStaticText;
+  Text: String;
+  Bottom: Integer;
+begin
+  if CurPageID <> wpFinished then exit;
+  Body := WizardForm.FinishedLabel;
+  if not Works then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := CustomMessage('NotFinished');
+    Body.Caption := FmtMessage(CustomMessage('DoesNotWork'), [Problem]);
+    Body.AdjustHeight;
+    exit;
+  end;
+
+  WizardForm.FinishedHeadingLabel.Caption := CustomMessage('Finished');
+  Text := FmtMessage(CustomMessage('OnThisMachine'), [Address('')]);
+  if WizardIsTaskSelected('network') then
+  begin
+    Text := Text + #13#10#13#10 + FmtMessage(CustomMessage('OnOtherMachines'), [Lowercase(GetComputerNameString), IntToStr(Port)]);
+    if IsOnlyOnPublicNetworks then Text := Text + #13#10#13#10 + CustomMessage('PublicNetwork');
+  end;
+  if Password = '' then Text := Text + #13#10#13#10 + CustomMessage('SameAccounts');
+  Body.Caption := Text;
+  Body.AdjustHeight;
+
+  Bottom := Body.Top + Body.Height;
+  if Password <> '' then
+    Bottom := ShowPassword(Body.Parent, Body.Left, Bottom + ScaleY(12), Body.Width, Password);
+  WizardForm.RunList.Top := Bottom + ScaleY(12);
 end;
 
 // For whoever installs without screens.
@@ -175,4 +229,6 @@ begin
   StopService(DatabaseService);
   if HasService(Service) then Run(System('sc.exe'), 'delete ' + Service);
   if HasService(DatabaseService) then Run(System('sc.exe'), 'delete ' + DatabaseService);
+  CloseNetwork;
+  StopTrusting;
 end;

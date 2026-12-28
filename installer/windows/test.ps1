@@ -53,6 +53,10 @@ function Read-AsGuest($Path) {
     (Get-Item "$out\guest.out").Length -gt 0
 }
 
+# The certificates of OSME this machine trusts, by fingerprint.
+function Get-Trusted { @(Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -eq "CN=$env:COMPUTERNAME").Thumbprint }
+function Get-InUse { [Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadCertificateFromFile("$data\data\osme-certificate.cer").Thumbprint }
+
 Write-Output '--- Next to another PostgreSQL, and with the port 5080 taken'
 Set-Service postgresql-x64-17 -StartupType Manual
 Start-Service postgresql-x64-17
@@ -83,6 +87,14 @@ Check 'names go in their order' (($order -replace '[^\x20-\x7E]+', '?') -match '
 $PSNativeCommandUseErrorActionPreference = $true
 $env:PGPASSWORD = $null
 
+Write-Output '--- The network and the certificate'
+$rule = Get-NetFirewallRule -DisplayName OSME
+Check 'one rule, for private and domain networks only' (@($rule).Count -eq 1 -and "$($rule.Profile)" -eq 'Domain, Private')
+Check 'and for the port of OSME only' (($rule | Get-NetFirewallPortFilter).LocalPort -eq '5081')
+Check 'this machine trusts the certificate in use, and no other' ("$(Get-Trusted)" -eq (Get-InUse))
+Check 'without its key' (-not (Get-Item "Cert:\LocalMachine\Root\$(Get-InUse)").HasPrivateKey)
+Check 'so there is no warning' ((curl.exe --silent --show-error --output NUL --write-out '%{http_code}' https://localhost:5081/) -eq '200')
+
 Write-Output '--- Signing in'
 $temporary = & "$program\server\Osme.Host.exe" --settings-file $settings --issue-system-password 2>$null
 $own = "Installer-test-$(Get-Random)-Aa1"
@@ -110,14 +122,27 @@ Check 'not in the log of Windows' (-not $logged)
 $written = Get-ChildItem "$data\config", "$data\data", $out, $env:TEMP -Recurse -File -Include *.log, *.json, *.txt, *.sql, *.conf | Select-String -Pattern $shape -List
 Check "not in a file: $($written.Path)" (-not $written)
 
+Write-Output '--- Opening the same version again: a missing file, and a certificate that was renewed'
+$before = Get-InUse
+Stop-Service OSME
+Remove-Item "$data\data\osme-certificate.*", "$program\server\Osme.Core.dll"
+Invoke-Setup $installer 'repair'
+Check 'the missing file is back' (Test-Path "$program\server\Osme.Core.dll")
+Check 'the certificate is another' ((Get-InUse) -ne $before)
+Check 'the new one is trusted and the old one is not' ("$(Get-Trusted)" -eq (Get-InUse))
+Check 'on the same port, with the same password' (Send ([Microsoft.PowerShell.Commands.WebRequestSession]::new()) Post /api/session @{ username = 'system'; password = $own }).ok
+
 Write-Output '--- Uninstalling and installing again'
 Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall'
 Check 'no service is left' (-not (Get-Service OSME, OSME-PostgreSQL -ErrorAction Ignore))
 Check 'nor the program' (-not (Test-Path "$program\server"))
+Check 'nor the rule of the network' (-not (Get-NetFirewallRule -DisplayName OSME -ErrorAction Ignore))
+Check 'nor the trust in its certificate' (-not (Get-Trusted))
 Check 'the data is' ((Test-Path "$data\database\PG_VERSION") -and (Test-Path $settings))
 Check 'the other PostgreSQL is still running' ((Get-Service postgresql-x64-17).Status -eq 'Running')
 
-Invoke-Setup $installer 'install-again'
+Invoke-Setup $installer 'install-again' '/MERGETASKS=!network'
+Check 'without the box, no rule' (-not (Get-NetFirewallRule -DisplayName OSME -ErrorAction Ignore))
 $again = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
 Check 'system signs in with the password it had' (Send $again Post /api/session @{ username = 'system'; password = $own }).ok
 $taker.Stop()
