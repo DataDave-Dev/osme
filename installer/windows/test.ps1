@@ -30,6 +30,11 @@ function Check($What, $Holds) {
     Write-Output "ok  $What"
 }
 
+function CheckSame($What, $Expected, $Found) {
+    if ("$Expected" -ne "$Found") { throw "It does not hold: $What. Expected '$Expected', found '$Found'" }
+    Write-Output "ok  $What"
+}
+
 function Invoke-Setup($File, $Name, [string[]] $More = @()) {
     $log = "$out\$Name.log"
     $run = Start-Process $File -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $More) -Wait -PassThru
@@ -91,7 +96,7 @@ Write-Output '--- The network and the certificate'
 $rule = Get-NetFirewallRule -DisplayName OSME
 Check 'one rule, for private and domain networks only' (@($rule).Count -eq 1 -and "$($rule.Profile)" -eq 'Domain, Private')
 Check 'and for the port of OSME only' (($rule | Get-NetFirewallPortFilter).LocalPort -eq '5081')
-Check 'this machine trusts the certificate in use, and no other' ("$(Get-Trusted)" -eq (Get-InUse))
+CheckSame 'this machine trusts the certificate in use, and no other' (Get-InUse) (Get-Trusted)
 Check 'without its key' (-not (Get-Item "Cert:\LocalMachine\Root\$(Get-InUse)").HasPrivateKey)
 Check 'so there is no warning' ((curl.exe --silent --show-error --output NUL --write-out '%{http_code}' https://localhost:5081/) -eq '200')
 
@@ -101,7 +106,11 @@ $own = "Installer-test-$(Get-Random)-Aa1"
 $system = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
 Check 'system signs in with a temporary password' (Send $system Post /api/session @{ username = 'system'; password = $temporary }).ok
 Check 'and changes it' (Send $system Post /api/session/password @{ current_password = $temporary; password = $own }).ok
-Check 'IT desk is there' ((Send $system Get /api/packages | ConvertTo-Json -Depth 5) -match 'itdesk')
+Check 'the first setup is done' (Send $system Post /api/setup @{ company_name = 'Acme'; given_name = 'Ana'; first_surname = 'Admin'; username = 'ana'; password = $own }).ok
+$ana = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+Check 'its administrator signs in' (Send $ana Post /api/session @{ username = 'ana'; password = $own }).ok
+Check 'IT desk is there' ((Send $ana Get /api/packages).data.name -contains 'itdesk')
+Check 'and takes a ticket' (Send $ana Post /api/docs/itdesk.ticket @{ title = 'Kept through everything' }).ok
 
 Write-Output '--- Who can read what'
 $secret = "Guest-$(Get-Random)-Aa1!"
@@ -129,7 +138,7 @@ Remove-Item "$data\data\osme-certificate.*", "$program\server\Osme.Core.dll"
 Invoke-Setup $installer 'repair'
 Check 'the missing file is back' (Test-Path "$program\server\Osme.Core.dll")
 Check 'the certificate is another' ((Get-InUse) -ne $before)
-Check 'the new one is trusted and the old one is not' ("$(Get-Trusted)" -eq (Get-InUse))
+CheckSame 'the new one is trusted and the old one is not' (Get-InUse) (Get-Trusted)
 Check 'on the same port, with the same password' (Send ([Microsoft.PowerShell.Commands.WebRequestSession]::new()) Post /api/session @{ username = 'system'; password = $own }).ok
 
 Write-Output '--- Uninstalling and installing again'
@@ -137,7 +146,7 @@ Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall'
 Check 'no service is left' (-not (Get-Service OSME, OSME-PostgreSQL -ErrorAction Ignore))
 Check 'nor the program' (-not (Test-Path "$program\server"))
 Check 'nor the rule of the network' (-not (Get-NetFirewallRule -DisplayName OSME -ErrorAction Ignore))
-Check 'nor the trust in its certificate' (-not (Get-Trusted))
+CheckSame 'nor the trust in its certificate' '' (Get-Trusted)
 Check 'the data is' ((Test-Path "$data\database\PG_VERSION") -and (Test-Path $settings))
 Check 'the other PostgreSQL is still running' ((Get-Service postgresql-x64-17).Status -eq 'Running')
 
