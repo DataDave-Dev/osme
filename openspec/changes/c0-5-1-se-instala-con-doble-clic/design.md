@@ -166,7 +166,7 @@ La revisión del 2026-12-28 dio un hallazgo crítico, tres altos, ocho medios y 
 | 17 | Bajo | Actualizar pide reiniciar una y otra vez si OSME se desinstaló con la base mal cerrada | Al backlog |
 | 18 | Bajo | Archivos de idioma y flujo sin aviso de licencia | Lo llevan |
 
-Autorizó además, el mismo día: reparar con la misma versión pide los mismos 2 GB libres que instalar, y en el Visor de eventos el origen es `Osme.Host`.
+Autorizó además, el mismo día: reparar con la misma versión pide los mismos 2 GB libres que instalar; en el Visor de eventos el origen es `Osme.Host`; los 10 minutos de PostgreSQL (**descartado:** 5; 30); y que, si Windows no deja registrar el certificado, el instalador termina bien y lo anota en su registro (**descartado:** avisar en la última pantalla; terminar con error).
 
 **La comprobación corta**, del mismo día, dio 16 cerrados, el 16 a medias y el 17 en el backlog, y cuatro defectos nuevos que metieron las correcciones. David De Leon (DataDave-Dev) decidió el 2026-12-28 corregir ya los que le tocan:
 

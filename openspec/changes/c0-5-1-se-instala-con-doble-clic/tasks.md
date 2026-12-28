@@ -43,7 +43,7 @@ Se prueba en una máquina `windows-2025` de GitHub, con un flujo de trabajo de p
 
 ## 5. Comprobación automática y release
 
-- [x] 5.1 Flujo de trabajo que en cada cambio compila el instalador y prueba en Windows instalar, entrar, actualizar, desinstalar y reinstalar, junto a un PostgreSQL ajeno y con el 5080 ocupado. Cierra: verde en un pull request, y rojo con un fallo puesto a propósito. **2026-12-28:** en verde en la corrida 52347609277 de `installer`, unos 8 minutos de prueba. Con un fallo puesto a propósito en la rama de ensayos (la base no deja entrar a OSME) queda en rojo y dice por qué: corrida 52347651483.
+- [x] 5.1 Flujo de trabajo que en cada cambio compila el instalador y prueba en Windows instalar, entrar, actualizar, desinstalar y reinstalar, junto a un PostgreSQL ajeno y con el 5080 ocupado. Cierra: verde en un pull request, y rojo con un fallo puesto a propósito. **2026-12-28:** en verde en la corrida 52347609277 de `installer`, unos 8 minutos de prueba. Con un fallo puesto a propósito en la rama de ensayos (la base no deja entrar a OSME) queda en rojo y dice por qué: corrida 52347651483. Con las correcciones de la revisión, 122 comprobaciones en verde: corrida 52369695913.
 - [x] 5.2 Que esa prueba busque la contraseña temporal en el Visor de eventos, las carpetas y los registros. Cierra: no aparece. **2026-12-28** (corrida 52345569732 de `installer`): ninguna contraseña temporal, ni nada con su forma, en el Visor de eventos, las carpetas de datos, los registros del instalador ni la carpeta temporal; una puesta a propósito sí se encuentra.
 - [ ] 5.3 Flujo de trabajo de la etiqueta: borrador con el `.exe` y su huella, y fallo si la versión no coincide. Cierra: probado sin publicar nada, con un desarrollador empujando la etiqueta de prueba. **2026-12-28, parcial:** construido en `.github/workflows/installer.yml`. Falta probarlo: la etiqueta la empuja un desarrollador.
 
@@ -58,11 +58,16 @@ La corre David De Leon (DataDave-Dev).
 
 - [ ] 7.1 En un Windows 11 sin herramientas de desarrollo: de la descarga al primer ticket, siguiendo solo la guía. Cierra: captura del aviso de Windows y lo que haya estorbado.
 - [ ] 7.2 Reiniciar la PC y entrar sin instalar nada más; entrar desde otra PC y desde un celular; Chrome y Edge sin advertencia en la del servidor.
-- [ ] 7.3 Actualizar encima, desinstalar y reinstalar, con datos de verdad.
+- [ ] 7.3 Actualizar encima, volver a la versión anterior con los comandos de la guía, desinstalar y reinstalar, con datos de verdad.
 
 ## 8. Cierre
 
-- [ ] 8.1 Criterios de `documents/proceso/calidad.md`, con su evidencia y `trazabilidad.md`.
-- [ ] 8.2 Una revisión independiente completa de código y de seguridad, y una comprobación corta de lo corregido (decisión 0045).
+- [ ] 8.1 Criterios de `documents/proceso/calidad.md`, con su evidencia y `trazabilidad.md`. **2026-12-28, parcial** (`aed56f3`, corridas 52369695946 de `ci` y 52369695913 de `installer`):
+  - 1, compila: 0 advertencias y 0 errores. 2, pruebas: servidor 1098 de 1098 en PostgreSQL 17 y otras tantas en 18; interfaz 375; de extremo a extremo 21; instalador 122 comprobaciones en Windows Server 2025. 3, lint: limpio.
+  - 4, trazabilidad: 43 de 47 escenarios con su prueba; 4 esperan a una persona (7.1, 7.2 y 5.3). **No se cumple todavía.**
+  - 5, sin pendientes de autorizar: decisión 19 completa. 8 y 9, revisión: ver 8.2.
+  - 6, equipo real: **falta**, sección 7. 7, reglas de arquitectura: sin tablas ni textos fijos nuevos, aviso de licencia en cada archivo nuevo, sin secretos en el código.
+  - Sin prueba automática: que la contraseña salga también en la pantalla de error (se vio el 2026-12-28 en un Windows simulado, Wine) y que el instalador termine bien si Windows no acepta el certificado.
+- [x] 8.2 Una revisión independiente completa de código y de seguridad, y una comprobación corta de lo corregido (decisión 0045). **2026-12-28:** revisión de `787693a`, 18 hallazgos (1 crítico, 3 altos, 8 medios, 6 bajos), y comprobación corta de `44d3f0b`: críticos y altos cerrados, y cuatro defectos nuevos, ninguno crítico ni alto, ya corregidos en `aed56f3` con su prueba. Cada hallazgo y quién lo decidió, en la decisión 19 de `design.md`. Las correcciones de la comprobación corta no las miró otro agente: la 0045 pide una sola.
 - [ ] 8.3 Firma de un desarrollador.
 - [ ] 8.4 Archivar el change y pasar sus specs a las vigentes.
