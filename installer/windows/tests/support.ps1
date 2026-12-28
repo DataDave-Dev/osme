@@ -127,13 +127,16 @@ function Read-AsGuest($Path) {
 
 # Has them try something over and over while something else is done, and gives whether they ever could.
 function Test-GuestManages($Command, [scriptblock] $Meanwhile) {
-    Set-Content C:\Users\Public\try.cmd "@echo off`r`n:again`r`nif exist C:\Users\Public\enough exit`r`n$Command`r`nif errorlevel 1 goto again`r`necho yes> C:\Users\Public\managed"
+    Set-Content C:\Users\Public\try.cmd "@echo off`r`necho yes> C:\Users\Public\trying`r`n:again`r`nif exist C:\Users\Public\enough exit`r`n$Command`r`nif errorlevel 1 goto again`r`necho yes> C:\Users\Public\managed"
     $run = Start-Process cmd.exe -ArgumentList '/c C:\Users\Public\try.cmd' -Credential $guest -WorkingDirectory C:\ -PassThru
-    try { & $Meanwhile | Out-Null } finally {
+    try {
+        if (-not (Wait-Until { Test-Path C:\Users\Public\trying })) { throw 'The guest did not get to try' }
+        & $Meanwhile | Out-Null
+    } finally {
         Set-Content C:\Users\Public\enough ''
         if (-not $run.WaitForExit(30000)) { taskkill.exe /T /F /PID $run.Id | Out-Null }
         $managed = Test-Path C:\Users\Public\managed
-        Remove-Item C:\Users\Public\try.cmd, C:\Users\Public\enough, C:\Users\Public\managed -ErrorAction Ignore
+        Remove-Item C:\Users\Public\try.cmd, C:\Users\Public\trying, C:\Users\Public\enough, C:\Users\Public\managed -ErrorAction Ignore
     }
     $managed
 }

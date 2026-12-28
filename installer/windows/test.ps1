@@ -34,7 +34,8 @@ Check 'Windows asks for an administrator' (Test-AsksForAdministrator C:\Users\Pu
 Check 'and without one nothing changes' (-not (Test-Path $program) -and -not (Test-Path $data) -and -not (Get-Service OSME* -ErrorAction Ignore))
 Invoke-AsGuest "mkdir $data&& echo mine> $data\mine.txt" | Out-Null
 Invoke-Setup $installer 'foreign-folder' -Expected 1
-Check 'a folder OSME did not make stays as it was' ((Get-ChildItem $data).Name -eq 'mine.txt' -and -not (Test-Path $program))
+Check 'it says which folder is not of OSME' ((Get-Content -Raw "$tried\foreign-folder.log").Contains("The folder $data is already on this computer"))
+Check 'which stays as it was' ((Get-ChildItem $data).Name -eq 'mine.txt' -and -not (Test-Path $program))
 Remove-Item -Recurse $data
 Invoke-WithoutRoom $installer 'no-room-at-all'
 Check 'without room it says how much is missing' ((Get-Content -Raw "$tried\no-room-at-all.log") -match '\d+ MB')
@@ -76,9 +77,8 @@ $PSNativeCommandUseErrorActionPreference = $false
 function Ask($User, $Database, $Query) { (& "$program\postgresql\bin\psql.exe" -X -h 127.0.0.1 -p 54320 -U $User -d $Database -Atc $Query 2>&1) -join "`n" }
 Check 'the superuser of the database cannot get in' ((Ask 'postgres' 'postgres' 'select 1') -like '*no pg_hba.conf entry*')
 Check 'nor OSME to the database of the superuser' ((Ask 'osme' 'postgres' 'select 1') -like '*no pg_hba.conf entry*')
+Check 'OSME only gives its key encrypted' ((Get-Content -Raw $settings) -match 'Require Auth=ScramSHA256')
 CheckSame 'OSME is not a superuser' 'f' (Ask 'osme' 'osme' 'select rolsuper or rolcreatedb or rolcreaterole from pg_roles where rolname = current_user')
-$order = Ask 'osme' 'osme' "select string_agg(n, ' ' order by lower(n)) from (values ('Zoila'), (U&'\00C1ngel'), (U&'Andr\00E9s'), (U&'\00D1and\00FA'), ('Nora')) v(n)"
-Check 'names go in their order' (($order -replace '[^\x20-\x7E]+', '?') -match '^Andr.*s .*ngel Nora .*and.* Zoila$')
 $PSNativeCommandUseErrorActionPreference = $true
 $env:PGPASSWORD = $null
 
@@ -130,6 +130,14 @@ $picture = Get-Item "$repo\brand\osme\osme-logo-dark.png"
 $attached = Invoke-RestMethod "$(Get-Address)$ticket/attachments" -Method Post -Form @{ file = $picture } -Headers @{ Origin = Get-Address } -WebSession $ana -SkipCertificateCheck
 $attachment = "$ticket/attachments/$($attached.data.id)"
 Test-Kept 'there is a ticket with its attachment'
+$names = 'Zoila', "`u{C1}ngel", "Andr`u{E9}s", "`u{D1}and`u{FA}", 'Nora'
+$roles = @((Send $ana Get /api/users/roles).data.id)
+foreach ($name in $names) {
+    $made = Send $ana Post /api/users @{ username = "user$([array]::IndexOf($names, $name))"; given_name = $name; first_surname = 'Test'; password = $own; roles = $roles }
+    if (-not $made.ok) { throw "There is no account for $name" }
+}
+$people = (Send $ana Get /api/docs/itdesk.ticket/fields/assignee_id/accounts).data.name -replace ' Test$' | Where-Object { $_ -in $names }
+CheckSame 'people go by the order of their names' "Andr`u{E9}s `u{C1}ngel Nora `u{D1}and`u{FA} Zoila" $people
 
 Write-Output '--- Who can read what'
 Check 'somebody else can read what is for everybody' (Read-AsGuest "$program\server\appsettings.json")
@@ -180,11 +188,12 @@ $broken = New-Setup "$version.3"
 
 $process = (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 Invoke-Setup $older 'older' -Expected 1
-CheckSame 'an older one changes nothing' $process (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
+Check 'an older one says it cannot' ((Get-Content -Raw "$tried\older.log") -match "already of OSME $version, which is newer")
+CheckSame 'and changes nothing' $process (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 
 Invoke-WithoutRoom $newer 'no-room'
 Check 'without room for the copy, it says how much is missing' ((Get-Content -Raw "$tried\no-room.log") -match '\d+ MB')
-CheckSame 'and changes nothing' $process (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
+CheckSame 'and nothing changes' $process (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 
 $inUse = [IO.File]::Open("$data\data\in-use", 'Create', 'ReadWrite', 'None')
 try { Invoke-Setup $newer 'no-copy' -Expected 7 } finally { $inUse.Close(); Remove-Item "$data\data\in-use" }
@@ -231,7 +240,9 @@ $holder = [Net.Sockets.TcpListener]::Create(5081)
 $holder.ExclusiveAddressUse = $true
 $holder.Start()
 Invoke-Setup $broken 'update-that-does-not-start' -Expected 1
-Check 'when OSME does not start, it says where the copy is' ((Get-Content -Raw "$tried\update-that-does-not-start.log").Contains("$data\backup\$version.2-$today"))
+$shown = Install-WithScreens $broken 'does-not-start' @('OK', 'I accept the agreement', 'Next', 'Next', 'Install', 'Finish')
+Check 'when OSME does not start, the last screen says so and where the copy is' ($shown.Text -match 'OSME is not ready yet' -and $shown.Text.Contains("$data\backup\$version.2-$today"))
+Check 'and so does the log' ((Get-Content -Raw "$tried\update-that-does-not-start.log").Contains("$data\backup\$version.2-$today"))
 $holder.Stop()
 # With Windows about to bring it back, as it does with a service that falls.
 Invoke-Setup $broken 'repair-after-that'
@@ -274,11 +285,15 @@ Test-Kept 'with the same data'
 # Windows is in English, and that is what it proposes.
 $shown = Install-WithScreens $broken 'again' @('OK', 'I accept the agreement', 'Next', 'Next', 'Install', 'Finish')
 Check 'the last screen shows no password, and says which accounts to use' (-not $shown.Password -and $shown.Text -match 'the accounts you already had')
+# Only the first time: with a browser open, the next one gives it the address and ends.
+Check 'and opens the browser' (Wait-Until { Get-CimInstance Win32_Process | Where-Object CommandLine -match (Get-Address) })
 $taker.Stop()
 
 Write-Output '--- With its screens, and the data deleted by hand'
 Remove-Osme
 Invoke-AsGuest "mkdir $data" | Out-Null
+# Not even if it seems to be of the administrators: it is not the one OSME made.
+icacls.exe $data /setowner Administrators /Q | Out-Null
 Invoke-Setup $installer 'folder-made-again' -Expected 1
 Check 'a folder somebody else made again is not taken either' (-not (Test-Path $program))
 Remove-Item -Recurse $data
@@ -294,7 +309,6 @@ Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Public
 # In a Windows in English, so the language is asked for.
 $shown = Install-WithScreens $installer 'es' @('Acepto el acuerdo', 'Siguiente', 'Siguiente', 'Instalar', 'Finalizar') 'Copiar' '/LANG=es'
 Check 'it says that others cannot get in from a public network' ($shown.Text -match 'Windows tiene esta red como p')
-Check 'and opens the browser' (Wait-Until { Get-CimInstance Win32_Process | Where-Object CommandLine -match 'https://localhost:5080' })
 Check 'the password it showed works' (Send (New-Session) Post /api/session @{ username = 'system'; password = $shown.Password }).ok
 
 $key = Get-Key
