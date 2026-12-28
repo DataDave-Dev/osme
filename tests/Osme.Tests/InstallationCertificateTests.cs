@@ -61,6 +61,26 @@ public sealed class InstallationCertificateTests : IDisposable
     }
 
     [Fact]
+    public void Its_public_half_goes_next_to_it_without_the_key_and_is_always_the_one_in_use()
+    {
+        var file = Path.Combine(_folder, InstallationCertificate.PublicFileName);
+        X509Certificate2 Written() => X509CertificateLoader.LoadCertificateFromFile(file);
+
+        var first = Start().Current;
+        Assert.Equal(first.Thumbprint, Written().Thumbprint);
+        Assert.False(Written().HasPrivateKey);
+
+        // An installation from before it was written, and one whose certificate was renewed.
+        File.Delete(file);
+        Start();
+        Assert.Equal(first.Thumbprint, Written().Thumbprint);
+        _clock.Now = _clock.Now.AddYears(2);
+        var renewed = Start().Current;
+        Assert.NotEqual(first.Thumbprint, renewed.Thumbprint);
+        Assert.Equal(renewed.Thumbprint, Written().Thumbprint);
+    }
+
+    [Fact]
     public void It_lasts_two_years()
     {
         var certificate = Start().Current;

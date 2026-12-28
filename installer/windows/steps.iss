@@ -222,15 +222,14 @@ begin
     MakeDatabaseService;
     Run(System('net.exe'), 'start ' + DatabaseService);
 
-    // It rules from the last of the orders on: until then the server goes by the one it started with.
-    Write(DataPath('database\pg_hba.conf'), '# OSME: its user, on its database, from this machine. Nobody else.' + #10
-      + 'host osme osme 127.0.0.1/32 scram-sha-256' + #10);
     Write(Orders, 'create role osme login password ''' + Key + ''';' + #10
-      + 'create database osme owner osme;' + #10
-      + 'select pg_reload_conf();' + #10);
+      + 'create database osme owner osme;' + #10);
     SetEnvironmentVariable('PGPASSWORD', OwnerKey);
     Run(Bin + 'psql.exe', '-X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p ' + IntToStr(DatabasePort)
       + ' -U postgres -d postgres -f ' + InQuotes(Orders));
+    // On Windows it rules from the next connection on, without telling the server.
+    Write(DataPath('database\pg_hba.conf'), '# OSME: its user, on its database, from this machine. Nobody else.' + #10
+      + 'host osme osme 127.0.0.1/32 scram-sha-256' + #10);
   finally
     SetEnvironmentVariable('PGPASSWORD', '');
     DeleteFile(OwnerKeyPath);

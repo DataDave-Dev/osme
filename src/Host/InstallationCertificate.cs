@@ -15,6 +15,12 @@ public sealed class InstallationCertificate(string dataPath, TimeProvider clock,
 {
     public const string FileName = "osme-certificate.pfx";
 
+    /// <summary>
+    /// The same certificate without its key: what the installer of Windows tells the machine to
+    /// trust (change 0-5-1, decision 9).
+    /// </summary>
+    public const string PublicFileName = "osme-certificate.cer";
+
     private const int YearsOfLife = 2;
     private static readonly TimeSpan RenewBefore = TimeSpan.FromDays(30);
     private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(24);
@@ -57,7 +63,15 @@ public sealed class InstallationCertificate(string dataPath, TimeProvider clock,
             }
 
             _current = certificate;
+            WritePublicHalf(certificate);
         }
+    }
+
+    private void WritePublicHalf(X509Certificate2 certificate)
+    {
+        var path = Path.Combine(dataPath, PublicFileName);
+        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(certificate.RawData))
+            File.WriteAllBytes(path, certificate.RawData);
     }
 
     /// <summary>Looks at the certificate once a day while the server runs.</summary>
