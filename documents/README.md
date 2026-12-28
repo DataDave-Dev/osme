@@ -17,7 +17,7 @@
 | [hoja-de-ruta/](hoja-de-ruta/hoja-de-ruta.md) | Fases y su orden |
 | [fases/](fases/) | Diseño detallado de cada fase, una carpeta por fase |
 | [proceso/](proceso/scrum.md) | Forma de trabajo: [Scrum](proceso/scrum.md), [OpenSpec con la clave de los changes](proceso/openspec.md), [calidad y definición de terminado](proceso/calidad.md) y [releases](proceso/releases.md) |
-| [guias/](guias/primer-arranque.md) | Instrucciones de uso: [primer arranque y cuenta de sistema](guias/primer-arranque.md) |
+| [guias/](guias/primer-arranque.md) | Instrucciones de uso: [instalar en Windows](guias/instalar-en-windows.md) y [primer arranque y cuenta de sistema](guias/primer-arranque.md) |
 | `../openspec/` | Backlog: un change por rebanada, con historias y criterios de aceptación |
 
 ## Fases

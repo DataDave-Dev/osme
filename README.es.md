@@ -54,9 +54,9 @@ En construcción. Lo que corre hoy de punta a punta:
 - Toda la interfaz en español e inglés, en computadora y en celular.
 - El servidor atiende a toda la red local, solo por conexión cifrada (HTTPS).
 
-De la entrega 0.1 solo falta el instalador de Windows (change `0-5-1`).
+De la entrega 0.1 solo falta cerrar el instalador de Windows (change `0-5-1`): probarlo en una PC real y revisarlo.
 
-Todavía no hay versión instalable.
+Todavía no hay versión instalable. Mientras tanto, el instalador se puede [compilar desde el código](#compilar-el-instalador-de-windows).
 
 ## Módulos
 
@@ -124,6 +124,16 @@ Para trabajar en la interfaz con recarga: `pnpm --dir src/web dev` (redirige `/a
 Abre `https://localhost:5080` (solo `https://`), acepta la advertencia del navegador por el certificado propio de la instalación, y entra con el usuario `system` y la contraseña temporal que el servidor escribe una sola vez en su consola. Lo siguiente es el alta inicial: empresa y cuenta del administrador, en cuatro pasos.
 
 Paso a paso, y qué hacer si se pierde esa contraseña: [primer arranque](documents/guias/primer-arranque.md).
+
+### Compilar el instalador de Windows
+
+En un Windows de 64 bits, con lo anterior (menos Docker), Inno Setup 6, y Visual Studio o sus Build Tools con C++:
+
+```sh
+pwsh installer/windows/build.ps1     # deja artifacts/installer/osme-setup-<versión>-x64.exe
+```
+
+Cada pull request lo compila, y en Windows lo instala, actualiza y desinstala (`installer/windows/test.ps1`, que no se debe correr en una máquina que se use). Cómo se usa: [instalar en Windows](documents/guias/instalar-en-windows.md).
 
 ## Pruebas
 

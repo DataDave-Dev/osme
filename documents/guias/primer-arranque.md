@@ -1,6 +1,6 @@
 # Primer arranque
 
-Qué pasa la primera vez que se abre una instalación de OSME, y cómo se cuida la cuenta de sistema. Los comandos para levantar el servidor están en el [README](../../README.es.md#levantar-el-entorno).
+Qué pasa la primera vez que se abre una instalación de OSME, y cómo se cuida la cuenta de sistema. Los comandos para levantar el servidor están en el [README](../../README.es.md#levantar-el-entorno). Si OSME se instaló con el instalador de Windows, lea primero [instalar en Windows](instalar-en-windows.md): ahí la contraseña temporal la muestra el instalador, y no la consola.
 
 ## Entrar por primera vez
 
@@ -11,7 +11,7 @@ El servidor solo atiende por `https://`; quien escribe `http://` no conecta.
 
    ![Advertencia del navegador ante el certificado propio de la instalación](../imagenes/advertencia-certificado.png)
 
-3. **Entra con la cuenta de sistema.** Toda instalación tiene una cuenta de administración, `system`, que el servidor crea al arrancar. Su contraseña temporal aparece una sola vez, en la consola del servidor (y en su registro):
+3. **Entra con la cuenta de sistema.** Toda instalación tiene una cuenta de administración, `system`, que el servidor crea al arrancar. Su contraseña temporal aparece una sola vez, en la consola del servidor (y en su registro). Como servicio de Windows no la escribe: el registro dice cómo pedir una.
 
    ```
    crit: Osme.Host[0]
@@ -31,5 +31,7 @@ El servidor solo atiende por `https://`; quien escribe `http://` no conecta.
   dotnet run --project src/Host -- --reset-system-password
   ```
 
-  El servidor escribe una contraseña temporal nueva en la consola, cierra las sesiones de `system`, le quita el bloqueo por intentos fallidos si lo tenía, y sigue arrancando. Los arranques siguientes van sin el argumento. Se escribe exacto y sin valor: con algo parecido (`--reset-system-password=true`) el servidor no arranca y dice cómo va.
+  En una instalación de Windows no hace falta: está **OSME - Contraseña nueva para system** en el menú Inicio, que no detiene el servidor. Lo mismo hace en cualquier sistema `--issue-system-password`: escribe la contraseña temporal nueva en la terminal donde se ejecuta y termina, con el servidor en marcha o sin él.
+
+  Con `--reset-system-password`, el servidor escribe una contraseña temporal nueva en la consola, cierra las sesiones de `system`, le quita el bloqueo por intentos fallidos si lo tenía, y sigue arrancando. Los arranques siguientes van sin el argumento. Se escribe exacto y sin valor: con algo parecido (`--reset-system-password=true`) el servidor no arranca y dice cómo va.
 - **Si una instalación anterior tiene una cuenta de persona con el usuario `system`**, el servidor no arranca y lo dice en la consola: ese usuario está reservado.
