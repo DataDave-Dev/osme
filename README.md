@@ -54,9 +54,9 @@ Under construction. What runs end to end today:
 - The whole interface in English and Spanish, on a computer or a phone.
 - The server answers the whole local network, over an encrypted connection (HTTPS) only.
 
-Only the Windows installer is left for release 0.1 (change `0-5-1`).
+Only closing the Windows installer is left for release 0.1 (change `0-5-1`): a real PC has yet to try it, and it has yet to be reviewed.
 
-There is no installable release yet.
+There is no installable release yet. Until there is, the installer can be [built from the code](#building-the-windows-installer).
 
 ## Modules
 
@@ -124,6 +124,16 @@ To work on the UI with hot reload: `pnpm --dir src/web dev` (proxies `/api` to t
 Open `https://localhost:5080` (`https://` only), accept the browser warning for the installation's own certificate, and sign in as `system` with the temporary password the server writes once to its console. Next comes the initial setup: company and administrator account, in four steps.
 
 Step by step, and what to do if that password is lost: [first start](documents/guias/primer-arranque.md) (Spanish).
+
+### Building the Windows installer
+
+On 64-bit Windows, with the above (Docker aside), Inno Setup 6, and Visual Studio or its Build Tools with C++:
+
+```sh
+pwsh installer/windows/build.ps1     # leaves artifacts/installer/osme-setup-<version>-x64.exe
+```
+
+Every pull request builds it and installs, updates and uninstalls it on Windows (`installer/windows/test.ps1`, which is not to be run on a machine you need). How to use it: [installing on Windows](documents/guias/instalar-en-windows.md) (Spanish).
 
 ## Tests
 

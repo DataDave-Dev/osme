@@ -61,6 +61,48 @@ public sealed class InstallationCertificateTests : IDisposable
     }
 
     [Fact]
+    public void To_be_trusted_it_is_given_without_its_key_and_is_the_one_in_use()
+    {
+        var certificate = Start().Current;
+
+        var given = InstallationCertificate.ToTrust(_folder).Split(' ');
+
+        Assert.Equal(certificate.Thumbprint, given[0]);
+        using var read = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(given[1]));
+        Assert.Equal(certificate.Thumbprint, read.Thumbprint);
+        Assert.False(read.HasPrivateKey);
+    }
+
+    [Theory]
+    [InlineData("one that signs others")]
+    [InlineData("one for another place")]
+    [InlineData("one for anything")]
+    [InlineData("one that says nothing")]
+    public void One_that_could_pass_for_something_else_is_not_given_to_be_trusted(string which)
+    {
+        // Whoever took over the server could write it in its folder, and the installer runs as an administrator.
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest($"CN={Environment.MachineName}", key, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName(Environment.MachineName);
+        names.AddDnsName("localhost");
+        if (which == "one for another place") names.AddDnsName("bank.example");
+        if (which != "one that says nothing")
+        {
+            request.CertificateExtensions.Add(names.Build());
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(which == "one that signs others", false, 0, critical: true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+            if (which != "one for anything")
+                request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], critical: false));
+        }
+        using var made = request.CreateSelfSigned(_clock.Now.AddDays(-1), _clock.Now.AddYears(2));
+        Directory.CreateDirectory(_folder);
+        File.WriteAllBytes(FilePath, made.Export(X509ContentType.Pkcs12));
+
+        Assert.Throws<InvalidOperationException>(() => InstallationCertificate.ToTrust(_folder));
+    }
+
+    [Fact]
     public void It_lasts_two_years()
     {
         var certificate = Start().Current;

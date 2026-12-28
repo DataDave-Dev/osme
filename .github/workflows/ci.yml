@@ -65,3 +65,31 @@ jobs:
         run: |
           pnpm --dir src/web exec playwright install --with-deps chromium
           pnpm --dir src/web e2e
+
+  # The version the Windows installer carries inside (decision 0046). The job above stays on the
+  # one before, so that both keep working.
+  server-on-postgres-18:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: osme
+          POSTGRES_PASSWORD: osme_ci
+          POSTGRES_DB: osme
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U osme -d osme"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Server tests, against PostgreSQL 18
+        run: dotnet test

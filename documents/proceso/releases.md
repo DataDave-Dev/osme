@@ -44,4 +44,4 @@ Un agente prepara el release; no lo lanza ni lo firma. Si un requisito no se pud
 
 ## 5. Versión, borrador y CHANGELOG
 
-Decidido por David De Leon (DataDave-Dev) el 2026-12-26 ([decisión 0047](../decisiones/0047-como-se-arma-un-release.md)): la versión vive solo en `Directory.Build.props`; al empujar la etiqueta, GitHub deja un release en borrador con el instalador y su huella, que un desarrollador revisa y publica; `CHANGELOG.md` nace con el primer release; la instalación limpia la hace David en una PC con Windows. Se construye en el change `0-5-1`.
+Decidido por David De Leon (DataDave-Dev) el 2026-12-26 ([decisión 0047](../decisiones/0047-como-se-arma-un-release.md)): la versión vive solo en `Directory.Build.props`; al empujar la etiqueta, GitHub deja un release en borrador con el instalador y su huella, que un desarrollador revisa y publica (`.github/workflows/installer.yml`; el borrador nace solo con la huella, y las notas las pone quien lo publica); `CHANGELOG.md` nace con el primer release; la instalación limpia la hace David en una PC con Windows. Se construye en el change `0-5-1`.

@@ -2,6 +2,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Extensions.Hosting.WindowsServices;
+using Microsoft.Extensions.Logging.Console;
+using Microsoft.Extensions.Logging.EventLog;
 using Npgsql;
 using Osme.Core.Access;
 using Osme.Core.Documents;
@@ -9,8 +12,35 @@ using Osme.Core.Packages;
 using Osme.Host;
 
 // Taken out before the configuration reads the arguments: it would take the one after it as its value.
-var resetSystemPassword = SystemAccount.IsResetAsked(args);
-var builder = WebApplication.CreateBuilder([.. args.Where(argument => argument != SystemAccount.ResetArgument)]);
+var (settingsFile, arguments) = SettingsFile.TakeFrom(args);
+var resetSystemPassword = SystemAccount.IsResetAsked(arguments);
+var onlyIssuesPassword = SystemAccount.IsIssueAsked(arguments);
+var isWindowsService = WindowsServiceHelpers.IsWindowsService();
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = [.. arguments.Where(argument => argument is not (SystemAccount.ResetArgument or SystemAccount.IssueArgument or InstallationCertificate.ToTrustArgument))],
+    // Windows starts its services in a folder of its own, not in the one of the program.
+    ContentRootPath = isWindowsService ? AppContext.BaseDirectory : null,
+});
+// The last one added wins: what the installation says is not changed by a variable of the machine.
+if (settingsFile is not null) builder.Configuration.AddJsonFile(Path.GetFullPath(settingsFile), optional: false);
+string DataPath() => Path.GetFullPath(builder.Configuration["Osme:DataPath"] ?? "data", builder.Environment.ContentRootPath);
+// Asked by the installer of Windows, which may do it with the server at work.
+if (arguments.Contains(InstallationCertificate.ToTrustArgument))
+{
+    Console.Out.WriteLine(InstallationCertificate.ToTrust(DataPath()));
+    return;
+}
+builder.Services.AddWindowsService(service => service.ServiceName = "OSME");
+if (OperatingSystem.IsWindows() && isWindowsService) builder.Services.AddSingleton<IHostLifetime, PromptServiceLifetime>();
+// Run by hand, the server says the password of the system account on its console: the log of
+// Windows, which .NET also writes to, is read by people who do not run the server. The run that
+// only issues a password writes none to any log, so there it stays on record that one was asked for.
+if (OperatingSystem.IsWindows() && !isWindowsService && !onlyIssuesPassword)
+    builder.Logging.AddFilter<EventLogLoggerProvider>(null, LogLevel.None);
+// What this run says on its output is the password and nothing else.
+if (onlyIssuesPassword)
+    builder.Services.Configure<ConsoleLoggerOptions>(console => console.LogToStandardErrorThreshold = LogLevel.Trace);
 
 // Every interface, one port, and only over an encrypted connection: whoever types http:// does not connect.
 // The certificate is the installation's own; Kestrel asks for it on every connection, so a renewal needs no restart.
@@ -28,6 +58,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("Set the OSME_DB environment variable to the PostgreSQL connection string. See .env.example.");
 
 var app = builder.Build();
+// Before all the work of the start, which may take longer than Windows waits.
+if (isWindowsService) await app.Services.GetRequiredService<IHostLifetime>().WaitForStartAsync(CancellationToken.None);
 
 // The core's own tables come first: packages point at them.
 await using var dataSource = NpgsqlDataSource.Create(connectionString);
@@ -37,11 +69,21 @@ await CoreSchema.EnsureAsync(dataSource);
 // the temporary password of the system account, in the single line that hands it over.
 var accessLog = new AccessLog(app.Logger);
 
+if (onlyIssuesPassword)
+{
+    var password = await SystemAccount.EnsureAsync(
+        dataSource, app.Services.GetRequiredService<TimeProvider>(), accessLog, resetPassword: true, writesPassword: false);
+    // Disposed first: what the console still had to write is written before this ends.
+    await app.DisposeAsync();
+    Console.Out.WriteLine(password);
+    return;
+}
+
 // Every installation has the system account. Only an argument of this start gives it a new
 // password: a setting or a variable left in place would change it at every start.
 if (await SystemAccount.EnsureAsync(
         dataSource, app.Services.GetRequiredService<TimeProvider>(), accessLog,
-        resetPassword: resetSystemPassword) is { } issued)
+        resetPassword: resetSystemPassword, writesPassword: !isWindowsService) is { } issued)
     app.Services.GetService<SystemPasswordIssued>()?.Invoke(issued);
 
 var packagesPath = Path.GetFullPath(
@@ -64,7 +106,7 @@ store.SetTranslations(packages);
 // All of it in one go: the catalogs first, with their factory values, then what points at them.
 await store.EnsureStructureAsync([.. documents.Values], app.Logger);
 
-var dataPath = Path.GetFullPath(builder.Configuration["Osme:DataPath"] ?? "data", builder.Environment.ContentRootPath);
+var dataPath = DataPath();
 // Before anything is written or cleared in it: the folder is of one server at a time.
 var held = DataFolder.Hold(dataPath);
 app.Lifetime.ApplicationStopped.Register(held.Dispose);
@@ -142,14 +184,24 @@ documentsApi.MapRoutes(app);
 
 // The files people attach live in the data folder of the installation, never under what is served.
 var attachments = new Attachments(dataSource, Path.Combine(dataPath, "attachments"), ordered, app.Logger);
-await attachments.StartAsync(app.Lifetime.ApplicationStopping);
+await attachments.StartAsync();
 app.Lifetime.ApplicationStopping.Register(attachments.Dispose);
 app.Services.GetService<AttachmentsStarted>()?.Invoke(attachments);
 new ConversationApi(documentsApi, store, new Comments(dataSource, ordered), attachments, accounts).MapRoutes(app);
 
+if (isWindowsService)
+    _ = DatabaseWatch.UntilGoneAsync(connectionString, DatabaseWatch.Every, () =>
+    {
+        app.Logger.LogCritical("The database has been away for a minute. OSME ends, so that Windows starts both again");
+        Environment.Exit(1);
+    }, app.Lifetime.ApplicationStopping);
+
 // Unknown /api routes answer in the same shape as everything else.
 app.Map("/api/{**rest}", () => Api.NotFound());
 
-app.Run();
+// Told to stop while it got ready, it does not start; but Windows has to hear that it stopped.
+// Otherwise, for Windows it has fallen, and it is started again.
+if (app.Lifetime.ApplicationStopping.IsCancellationRequested) await app.StopAsync();
+else app.Run();
 
 public partial class Program;

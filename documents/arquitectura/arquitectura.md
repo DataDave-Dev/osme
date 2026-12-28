@@ -181,7 +181,7 @@ Paquete de país que aporta: impuestos, plantilla de catálogo de cuentas, docum
 - Dentro de una base, varias empresas separadas por `empresa_id`, aplicado por el motor de documentos y no por cada módulo. **[D]**
 - Multi-empresa **[D]**: cada documento declara su alcance. Catálogos (terceros, productos) compartidos entre empresas por defecto, y configurables como exclusivos de una empresa. Contabilidad, folios e inventario siempre por empresa. Deja abierta la puerta a operaciones entre empresas y consolidación.
 - Cada instalación descarga solo los paquetes que usa.
-- **Instalador de Windows [D]**: doble clic, sin conocimientos técnicos. Empaqueta la aplicación, Postgres, el servicio de Windows y un actualizador. Es un subproyecto propio; el resto del diseño no depende de él, pero obliga a que instalar o actualizar un paquete no requiera línea de comandos.
+- **Instalador de Windows [D]**: doble clic, sin conocimientos técnicos. Empaqueta la aplicación y Postgres, cada uno como servicio de Windows con su propia cuenta. El programa va en `Program Files` y los datos aparte, en `ProgramData`; abrir una versión más nueva actualiza encima, con una copia previa de los datos ([guía](../guias/instalar-en-windows.md), [decisión 0046](../decisiones/0046-instalador-de-windows.md)). El actualizador con un clic es de la entrega 0.7. Es un subproyecto propio, en `installer/windows/`; el resto del diseño no depende de él, pero obliga a que instalar o actualizar un paquete no requiera línea de comandos.
 
 ### 4.6 Módulos oficiales **[D]**
 

@@ -181,6 +181,25 @@ public class SystemAccountTests
         Assert.Contains("Information: Access: system account system created with the administrator role", Lines(log));
     }
 
+    // --- change 0-5-1: where a log is read by people who do not run the server ---
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Where_the_log_must_not_carry_it_the_password_stays_out_and_the_log_says_how_to_ask_for_one(bool reset)
+    {
+        await using var access = await AccessDatabase.CreateAsync();
+        if (reset) await SystemAccount.EnsureAsync(access.Database.DataSource, access.Clock);
+        var log = new CapturingLogger();
+
+        var password = await SystemAccount.EnsureAsync(
+            access.Database.DataSource, access.Clock, new AccessLog(log), resetPassword: reset, writesPassword: false);
+
+        Assert.NotNull(await access.SignIn.SignInAsync("system", password!));
+        Assert.DoesNotContain(log.Entries, e => e.Message.Contains(password!));
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Critical && e.Message.Contains("--issue-system-password"));
+    }
+
     // --- 2.4 the reserved username ---
 
     [Fact]
