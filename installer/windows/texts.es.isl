@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: LGPL-3.0-or-later
 [CustomMessages]
 NeedsX64=OSME necesita un equipo con procesador Intel o AMD de 64 bits, y este tiene otro.%n%nNo se instaló nada.
 NeedsNewerWindows=OSME necesita Windows 11, y este equipo tiene un Windows más antiguo.%n%nNo se instaló nada.

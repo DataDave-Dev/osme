@@ -5,11 +5,13 @@
 const
   Service = 'OSME';
   DatabaseService = 'OSME-PostgreSQL';
-  Administrators = '*S-1-5-32-544';
-  LocalSystem = '*S-1-5-18';
+  // Of the administrators, who may do anything in it, as Windows itself may. Nobody else, and
+  // nothing comes from the folder above.
+  Closed = 'O:BAG:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)';
   FirstPort = 5080;
   FirstDatabasePort = 54320;
   PortsToTry = 100;
+  ShowKeptPorts = 'interface ipv4 show excludedportrange protocol=tcp';
   SecondsToAnswer = 60;
   // What the installer keeps to itself. It stays after uninstalling, as the data does.
   Notes = 'SOFTWARE\OSME';
@@ -18,19 +20,52 @@ type
   TRandomBits = record
     A, B, C, D: Integer;
   end;
+  // SECURITY_ATTRIBUTES
+  TSecurity = record
+    Size: Cardinal;
+    Descriptor: UINT_PTR;
+    IsInherited: BOOL;
+  end;
+  // BY_HANDLE_FILE_INFORMATION
+  TFileInformation = record
+    Attributes, Made, MadeHigh, Read, ReadHigh, Written, WrittenHigh, Volume, SizeHigh, SizeLow, Links: Cardinal;
+    IndexHigh, IndexLow: Integer;
+  end;
+
+var
+  // Whether what was stopped has to be at work again when this ends.
+  IsStopped: Boolean;
+  // Whether the folder of the data was made just now, and not by an earlier installation.
+  IsFolderNew: Boolean;
 
 // The generator of Windows for keys; the one of Pascal can be guessed. 2: the preferred one of the system.
 function BCryptGenRandom(Algorithm: Cardinal; var Bits: TRandomBits; Size, Flags: Cardinal): Cardinal;
   external 'BCryptGenRandom@bcrypt.dll stdcall';
 function SetEnvironmentVariable(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+function GetTickCount: Cardinal;
+  external 'GetTickCount@kernel32.dll stdcall';
 function GetNamedSecurityInfo(Name: String; Kind: Integer; What: Cardinal; var Owner: UINT_PTR;
   Group, Allowed, Audited: UINT_PTR; var Descriptor: UINT_PTR): Cardinal;
   external 'GetNamedSecurityInfoW@advapi32.dll stdcall';
+function SetNamedSecurityInfo(Name: String; Kind: Integer; What: Cardinal; Owner, Group, Allowed, Audited: UINT_PTR): Cardinal;
+  external 'SetNamedSecurityInfoW@advapi32.dll stdcall';
+function ConvertStringSecurityDescriptorToSecurityDescriptor(Text: String; Revision: Cardinal; var Descriptor: UINT_PTR; Size: UINT_PTR): BOOL;
+  external 'ConvertStringSecurityDescriptorToSecurityDescriptorW@advapi32.dll stdcall';
+function GetSecurityDescriptorDacl(Descriptor: UINT_PTR; var IsThere: BOOL; var Allowed: UINT_PTR; var IsByDefault: BOOL): BOOL;
+  external 'GetSecurityDescriptorDacl@advapi32.dll stdcall';
 function IsWellKnownSid(Sid: UINT_PTR; Kind: Integer): BOOL;
   external 'IsWellKnownSid@advapi32.dll stdcall';
 function LocalFree(Memory: UINT_PTR): UINT_PTR;
   external 'LocalFree@kernel32.dll stdcall';
+function CreateDirectory(Name: String; var Security: TSecurity): BOOL;
+  external 'CreateDirectoryW@kernel32.dll stdcall';
+function CreateFile(Name: String; Access, Share: Cardinal; Security: UINT_PTR; How, Flags: Cardinal; Template: UINT_PTR): UINT_PTR;
+  external 'CreateFileW@kernel32.dll stdcall';
+function GetFileInformationByHandle(Handle: UINT_PTR; var Information: TFileInformation): BOOL;
+  external 'GetFileInformationByHandle@kernel32.dll stdcall';
+function CloseHandle(Handle: UINT_PTR): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
 
 function DataPath(Name: String): String;
 begin
@@ -43,10 +78,16 @@ begin
   Result := DataPath('config\osme.json');
 end;
 
-// Exists only while the database is being made: found at the start, the one there was never finished.
+// Exists only while the database is being made. Found at the start, the one there was never finished;
+// unless there is a version, which is written when it is: this file may have outlived it.
 function UnfinishedPath: String;
 begin
   Result := DataPath('config\unfinished');
+end;
+
+function VersionPath: String;
+begin
+  Result := DataPath('config\version');
 end;
 
 function InQuotes(Text: String): String;
@@ -120,7 +161,7 @@ var
   Port: Integer;
 begin
   Listening := Run(System('netstat.exe'), '-an');
-  Kept := Run(System('netsh.exe'), 'interface ipv4 show excludedportrange protocol=tcp');
+  Kept := Run(System('netsh.exe'), ShowKeptPorts);
   Result := 0;
   for Port := First + PortsToTry - 1 downto First do
     if not IsListedAsBusy(Listening, Port) and not IsListedAsKept(Kept, Port) then
@@ -144,24 +185,39 @@ begin
   LocalFree(Descriptor);
 end;
 
-// Whether the folder of the data is there and no installation of OSME made it: anybody who can sign
-// in to Windows may have, and left in it what they wanted. The owner is looked at too, because the
-// note stays when somebody deletes the folder by hand, and anybody could make it anew.
-function IsFolderOfSomebodyElse: Boolean;
+// What NTFS calls a folder for as long as it exists, wherever it is moved. $80: only to look at it;
+// 7: shared with everybody; 3: one that exists; $02200000: a folder, and not where it may lead.
+function IdentityOf(Folder: String): String;
+var
+  Handle: UINT_PTR;
+  Information: TFileInformation;
+  IsKnown: Boolean;
 begin
-  Result := DirExists(DataPath(''))
-    and (not RegValueExists(HKLM, Notes, 'DataPath') or not BelongsToTheAdministrators(DataPath('')));
+  Handle := CreateFile(Folder, $80, 7, 0, 3, $02200000, 0);
+  IsKnown := GetFileInformationByHandle(Handle, Information);
+  CloseHandle(Handle);
+  if not IsKnown then RaiseException(Folder + ': ?');
+  Result := Format('%.8x%.8x', [Information.IndexHigh, Information.IndexLow]);
+end;
+
+// Whether the folder of the data is there and no installation of OSME made it: anybody who can sign
+// in to Windows may have, and left in it what they wanted. It has to be the very same one, because
+// anybody could put another in its place once somebody deletes it by hand; and of the administrators.
+function IsFolderOfSomebodyElse: Boolean;
+var
+  Noted: String;
+begin
+  Result := False;
+  if not DirExists(DataPath('')) then exit;
+  Result := True;
+  if RegQueryStringValue(HKLM, Notes, 'DataFolder', Noted) then
+    Result := (Noted <> IdentityOf(DataPath(''))) or not BelongsToTheAdministrators(DataPath(''));
 end;
 
 // Whether there is data of an installation that was finished.
 function IsInstalled: Boolean;
 begin
-  Result := FileExists(SettingsPath) and not FileExists(UnfinishedPath);
-end;
-
-function VersionPath: String;
-begin
-  Result := DataPath('config\version');
+  Result := FileExists(SettingsPath) and (FileExists(VersionPath) or not FileExists(UnfinishedPath));
 end;
 
 // The version that last used the data. It is kept with the data, so that putting a copy back brings its own.
@@ -172,26 +228,52 @@ begin
   if LoadStringFromFile(VersionPath, Text) then Result := Trim(String(Text)) else Result := '0.0.0';
 end;
 
-// Its folders, which only the administrators read; each account is let into its own later.
+// Its folders, which only the administrators read; each account is let into its own later. The first
+// one is born closed, and one that is there is closed in a single step: there is no moment when
+// somebody else can leave something in it, or read what it keeps.
 procedure MakeFolders;
 var
-  IsNew: Boolean;
+  Security: TSecurity;
+  IsThere, IsByDefault: BOOL;
+  Allowed: UINT_PTR;
+  Code, I: Integer;
+  Names: TArrayOfString;
 begin
-  IsNew := not DirExists(DataPath(''));
-  if IsNew then
-  begin
-    // It fails if somebody has just made it.
-    if not CreateDir(DataPath('')) then RaiseException(DataPath('') + ': ' + SysErrorMessage(DLLGetLastError));
-    RegWriteStringValue(HKLM, Notes, 'DataPath', DataPath(''));
+  if not ConvertStringSecurityDescriptorToSecurityDescriptor(Closed, 1, Security.Descriptor, 0) then
+    RaiseException(SysErrorMessage(DLLGetLastError));
+  try
+    if DirExists(DataPath('')) then
+    begin
+      if IsFolderOfSomebodyElse then RaiseException(FmtMessage(CustomMessage('NotOurs'), [DataPath('')]));
+      GetSecurityDescriptorDacl(Security.Descriptor, IsThere, Allowed, IsByDefault);
+      // 1: a file or folder; $80000004: who may do what, and nothing from the folder above.
+      Code := SetNamedSecurityInfo(DataPath(''), 1, $80000004, 0, 0, Allowed, 0);
+      if Code <> 0 then RaiseException(DataPath('') + ': ' + SysErrorMessage(Code));
+    end
+    else
+    begin
+      Security.Size := SizeOf(Security);
+      // It fails if somebody has just made it.
+      if not CreateDirectory(DataPath(''), Security) then RaiseException(DataPath('') + ': ' + SysErrorMessage(DLLGetLastError));
+      IsFolderNew := True;
+      if not RegWriteStringValue(HKLM, Notes, 'DataFolder', IdentityOf(DataPath(''))) then RaiseException(Notes);
+    end;
+  finally
+    LocalFree(Security.Descriptor);
   end;
-  Allow(DataPath(''), '/setowner ' + Administrators);
-  Allow(DataPath(''), '/reset');
-  Allow(DataPath(''), '/inheritance:r /grant ' + Administrators + ':(OI)(CI)F ' + LocalSystem + ':(OI)(CI)F');
-  // Until here Windows let anybody leave something in it.
-  if IsNew then DelTree(DataPath('*'), False, True, True);
-  ForceDirectories(DataPath('config'));
-  ForceDirectories(DataPath('data'));
-  ForceDirectories(DataPath('backup'));
+  Names := ['config', 'data', 'backup'];
+  for I := 0 to 2 do
+    if not ForceDirectories(DataPath(Names[I])) then RaiseException(DataPath(Names[I]) + ': ' + SysErrorMessage(DLLGetLastError));
+end;
+
+// Takes back what MakeFolders made, when nothing was installed. Only folders with nothing inside go.
+procedure UnmakeFolders;
+begin
+  if not IsFolderNew then exit;
+  RemoveDir(DataPath('config'));
+  RemoveDir(DataPath('data'));
+  RemoveDir(DataPath('backup'));
+  RemoveDir(DataPath(''));
 end;
 
 // A service with an account of its own, that starts with the machine and comes back if it falls.
@@ -212,10 +294,11 @@ var
   Code: Integer;
 begin
   if not HasService(Name) then exit;
-  // Disabled until StartService: one that had fallen is stopped, but Windows is about to bring it back,
-  // and with OSME comes its database, in the middle of what needed them stopped.
+  IsStopped := True;
+  if Exec(System('net.exe'), 'stop ' + Name + ' /y', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then exit;
+  // It was not running. If it had fallen Windows is about to bring it back, and with OSME comes its
+  // database, in the middle of what needs them stopped. Nothing calls that off, so it is disabled.
   Exec(System('sc.exe'), 'config ' + Name + ' start= disabled', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  // Its answer is not looked at: it also ends badly when the service was already stopped.
   Exec(System('net.exe'), 'stop ' + Name + ' /y', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
@@ -225,24 +308,61 @@ begin
   Run(System('net.exe'), 'start ' + Name);
 end;
 
-// OSME as it was, when it was stopped for something that in the end was not done.
-procedure StartAgain;
+// For when it may be running already, or not be able to: why not only goes to the log.
+procedure TryToStart(Name: String);
 begin
-  if not HasService(Service) then exit;
+  if not HasService(Name) then exit;
   try
-    StartService(DatabaseService);
-    StartService(Service);
+    StartService(Name);
   except
-    // What is said is why nothing was done.
-    Log('OSME did not start again: ' + GetExceptionMessage);
+    Log(Name + ' was not started: ' + GetExceptionMessage);
   end;
 end;
 
+// OSME as it was, when it was stopped for something that in the end was not done.
+procedure StartAgain;
+begin
+  if not IsStopped then exit;
+  TryToStart(DatabaseService);
+  TryToStart(Service);
+  IsStopped := False;
+end;
+
+// Keeps Windows from giving the port of the database to others: it is among the ones it hands out,
+// and Hyper-V takes them by the hundred when the machine starts. OSME can still use it.
+procedure KeepPort(Port: Integer);
+var
+  Kept: String;
+begin
+  Kept := 'excludedportrange protocol=tcp startport=' + IntToStr(Port) + ' numberofports=1 store=persistent';
+  if IsListedAsKept(Run(System('netsh.exe'), ShowKeptPorts), Port) then exit;
+  try
+    Run(System('netsh.exe'), 'interface ipv4 add ' + Kept);
+    RegWriteStringValue(HKLM, Notes, 'KeptPort', IntToStr(Port));
+  except
+    // OSME works without it, until somebody else takes the port.
+    Log('The port ' + IntToStr(Port) + ' was not kept: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure ReleasePort;
+var
+  Port: String;
+  Code: Integer;
+begin
+  if not RegQueryStringValue(HKLM, Notes, 'KeptPort', Port) then exit;
+  Exec(System('netsh.exe'), 'interface ipv4 delete excludedportrange protocol=tcp startport=' + Port + ' numberofports=1 store=persistent',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+  RegDeleteValue(HKLM, Notes, 'KeptPort');
+end;
+
+// PostgreSQL has ten minutes to put its data in order after the machine went off: past them its
+// service would say it stopped, with the database still at it.
 procedure MakeDatabaseService;
 begin
   MakeService(DatabaseService,
     InQuotes(ExpandConstant('{app}\postgresql\bin\pg_ctl.exe')) + ' runservice -N ' + InQuotes(DatabaseService)
-      + ' -D ' + InQuotes(DataPath('database')) + ' -w', '');
+      + ' -D ' + InQuotes(DataPath('database')) + ' -w -t 600', '');
   Allow(DataPath('database'), '/grant ' + InQuotes('NT SERVICE\' + DatabaseService + ':(OI)(CI)F') + ' /T');
 end;
 
@@ -254,6 +374,7 @@ begin
   Allow(DataPath('data'), '/grant ' + InQuotes('NT SERVICE\' + Service + ':(OI)(CI)M'));
 end;
 
+// Only an encrypted key is given: another program could be on the port of a database that is stopped.
 procedure SaveSettings(Port, DatabasePort: Integer; Key: String);
 var
   Data, Packages: String;
@@ -264,7 +385,7 @@ begin
   StringChangeEx(Packages, '\', '\\', True);
   Write(SettingsPath,
     '{' + #13#10 +
-    '  "OSME_DB": "Host=127.0.0.1;Port=' + IntToStr(DatabasePort) + ';Database=osme;Username=osme;Password=' + Key + '",' + #13#10 +
+    '  "OSME_DB": "Host=127.0.0.1;Port=' + IntToStr(DatabasePort) + ';Database=osme;Username=osme;Require Auth=ScramSHA256;Password=' + Key + '",' + #13#10 +
     '  "Osme": {' + #13#10 +
     '    "Port": ' + IntToStr(Port) + ',' + #13#10 +
     '    "DataPath": "' + Data + '",' + #13#10 +
@@ -308,6 +429,7 @@ begin
       + 'log_truncate_on_rotation = on' + #10, True);
     Allow(DataPath('database'), '/remove:g ' + Me + ' /T');
 
+    KeepPort(DatabasePort);
     MakeDatabaseService;
     StartService(DatabaseService);
 
@@ -337,11 +459,11 @@ end;
 function Answers(Port: Integer): Boolean;
 var
   Request: Variant;
-  Second: Integer;
+  Began: Cardinal;
 begin
   Result := False;
-  for Second := 1 to SecondsToAnswer do
-  begin
+  Began := GetTickCount;
+  repeat
     try
       Request := CreateOleObject('MSXML2.ServerXMLHTTP.6.0');
       Request.setTimeouts(1000, 1000, 1000, 5000);
@@ -355,7 +477,7 @@ begin
     end;
     if Result then exit;
     Sleep(1000);
-  end;
+  until GetTickCount - Began > SecondsToAnswer * 1000;
 end;
 
 // --- The network ---
@@ -407,15 +529,27 @@ begin
 end;
 
 // The browsers of this machine take the certificate OSME is using for a good one, and no other of OSME.
+// OSME says which, and refuses one that is good for anything else: that folder is not only of the
+// administrators.
 procedure TrustCertificate;
 var
+  Said: TArrayOfString;
   Path: String;
 begin
-  Path := DataPath('data\osme-certificate.cer');
   StopTrusting;
-  Run(System('certutil.exe'), '-f -addstore Root ' + InQuotes(Path));
-  // Windows calls a certificate by this fingerprint.
-  RegWriteStringValue(HKLM, Notes, 'TrustedCertificate', GetSHA1OfFile(Path));
+  Path := ExpandConstant('{tmp}\osme.cer');
+  try
+    Said := StringSplit(RunForLine(ExpandConstant('{app}\server\Osme.Host.exe'),
+      '--settings-file ' + InQuotes(SettingsPath) + ' --certificate-to-trust'), [' '], stExcludeEmpty);
+    if GetArrayLength(Said) <> 2 then RaiseException('?');
+    Write(Path, '-----BEGIN CERTIFICATE-----' + #13#10 + Said[1] + #13#10 + '-----END CERTIFICATE-----' + #13#10);
+    Run(System('certutil.exe'), '-f -addstore Root ' + InQuotes(Path));
+    // Windows calls a certificate by its fingerprint.
+    RegWriteStringValue(HKLM, Notes, 'TrustedCertificate', Said[0]);
+  except
+    // OSME works all the same: the browser of this machine warns once, as the others do.
+    Log('The certificate is not trusted: ' + GetExceptionMessage);
+  end;
 end;
 
 // --- The copy before updating ---
@@ -445,7 +579,7 @@ begin
   Result := (SizeOfFolder(DataPath('config')) + SizeOfFolder(DataPath('data')) + SizeOfFolder(DataPath('database'))) div 1048576 + 1;
 end;
 
-// Where the copy is, or nothing. There is one at most.
+// Where the copy is, or nothing. There is one at most; what somebody else left there is not one.
 function LastCopy: String;
 var
   Found: TFindRec;
@@ -454,7 +588,7 @@ begin
   if not FindFirst(DataPath('backup\*'), Found) then exit;
   try
     repeat
-      if (Found.Name <> '.') and (Found.Name <> '..') and (Found.Name <> 'unfinished') then
+      if IsNameOfCopy(Found.Name) then
         Result := DataPath('backup\') + Found.Name;
     until not FindNext(Found);
   finally
@@ -484,9 +618,9 @@ end;
 // well; if it fell it is still there, and starting it once more puts the data in order.
 procedure CloseDatabase;
 begin
-  if FileExists(DataPath('database\postmaster.pid')) and HasService(DatabaseService) then
+  if FileExists(DataPath('database\postmaster.pid')) then
   begin
-    StartService(DatabaseService);
+    TryToStart(DatabaseService);
     StopService(DatabaseService);
   end;
   if FileExists(DataPath('database\postmaster.pid')) then RaiseException(CustomMessage('DoesNotStop'));
@@ -500,7 +634,8 @@ begin
   Unfinished := DataPath('backup\unfinished');
   Target := DataPath('backup\') + VersionOfTheData + '-' + GetDateTimeString('yyyy/mm/dd', '-', ':');
   CloseDatabase;
-  DelTree(Unfinished, True, True, True);
+  if DirExists(Unfinished) and not DelTree(Unfinished, True, True, True) then
+    RaiseException(FmtMessage(CustomMessage('NotCopied'), [Unfinished]));
   try
     CopyFolder('config', Unfinished);
     CopyFolder('data', Unfinished);

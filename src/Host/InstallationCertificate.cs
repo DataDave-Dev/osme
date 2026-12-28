@@ -15,11 +15,8 @@ public sealed class InstallationCertificate(string dataPath, TimeProvider clock,
 {
     public const string FileName = "osme-certificate.pfx";
 
-    /// <summary>
-    /// The same certificate without its key: what the installer of Windows tells the machine to
-    /// trust (change 0-5-1, decision 9).
-    /// </summary>
-    public const string PublicFileName = "osme-certificate.cer";
+    /// <summary>With this the server only says <see cref="ToTrust"/> of its data folder, and ends.</summary>
+    public const string ToTrustArgument = "--certificate-to-trust";
 
     private const int YearsOfLife = 2;
     private static readonly TimeSpan RenewBefore = TimeSpan.FromDays(30);
@@ -63,15 +60,24 @@ public sealed class InstallationCertificate(string dataPath, TimeProvider clock,
             }
 
             _current = certificate;
-            WritePublicHalf(certificate);
         }
     }
 
-    private void WritePublicHalf(X509Certificate2 certificate)
+    /// <summary>
+    /// The fingerprint and the certificate without its key, for the installer of Windows to tell
+    /// the machine to trust it (change 0-5-1, decision 9). The folder belongs to the server, which
+    /// the network reaches: one that is not as this class makes them is refused, or whoever took
+    /// over the server could have the whole machine trust anything.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">It is good for something else than this machine.</exception>
+    public static string ToTrust(string dataPath)
     {
-        var path = Path.Combine(dataPath, PublicFileName);
-        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(certificate.RawData))
-            File.WriteAllBytes(path, certificate.RawData);
+        using var certificate = X509CertificateLoader.LoadPkcs12FromFile(Path.Combine(dataPath, FileName), password: null);
+        static IEnumerable<(string?, bool, string)> Say(IEnumerable<X509Extension> extensions) =>
+            extensions.Select(e => (e.Oid?.Value, e.Critical, Convert.ToHexString(e.RawData)));
+        if (!Say(certificate.Extensions).SequenceEqual(Say(Extensions())))
+            throw new InvalidOperationException($"The certificate {certificate.Thumbprint} is not only for serving OSME from this machine.");
+        return $"{certificate.Thumbprint} {Convert.ToBase64String(certificate.RawData)}";
     }
 
     /// <summary>Looks at the certificate once a day while the server runs.</summary>
@@ -113,20 +119,28 @@ public sealed class InstallationCertificate(string dataPath, TimeProvider clock,
         }
     }
 
+    /// <summary>What it is good for: serving, and only as this machine.</summary>
+    private static X509Extension[] Extensions()
+    {
+        // The name of the machine and localhost; no addresses, which change with the network.
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName(Environment.MachineName);
+        names.AddDnsName("localhost");
+        return
+        [
+            names.Build(),
+            new X509BasicConstraintsExtension(false, false, 0, critical: true),
+            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true),
+            new X509EnhancedKeyUsageExtension([new Oid(ServerAuthentication)], critical: false),
+        ];
+    }
+
     private X509Certificate2 Create(DateTimeOffset now)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest($"CN={Environment.MachineName}", key, HashAlgorithmName.SHA256);
 
-        // The name of the machine and localhost; no addresses, which change with the network.
-        var names = new SubjectAlternativeNameBuilder();
-        names.AddDnsName(Environment.MachineName);
-        names.AddDnsName("localhost");
-        request.CertificateExtensions.Add(names.Build());
-        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, critical: true));
-        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
-        request.CertificateExtensions.Add(
-            new X509EnhancedKeyUsageExtension([new Oid(ServerAuthentication)], critical: false));
+        foreach (var extension in Extensions()) request.CertificateExtensions.Add(extension);
 
         // One day back, so a device whose clock runs a little behind does not see it as not yet valid.
         using var made = request.CreateSelfSigned(now.AddDays(-1), now.AddYears(YearsOfLife));

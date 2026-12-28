@@ -130,6 +130,9 @@ public class InstalledServerTests
 
             Assert.True(await AnswersAsync(port, process), "the server did not answer on the port of the file");
             Assert.True(File.Exists(Path.Combine(data, InstallationCertificate.FileName)));
+            // What the installer asks for, with the server at work.
+            var toTrust = await RunAsync("--settings-file", settings, InstallationCertificate.ToTrustArgument);
+            Assert.Equal((0, InstallationCertificate.ToTrust(data)), (toTrust.ExitCode, toTrust.Output.Trim()));
             await using var tickets = database.DataSource.CreateCommand("select to_regclass('itdesk.ticket') is not null");
             Assert.True((bool)(await tickets.ExecuteScalarAsync())!);
         }

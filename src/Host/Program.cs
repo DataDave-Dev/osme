@@ -18,13 +18,21 @@ var onlyIssuesPassword = SystemAccount.IsIssueAsked(arguments);
 var isWindowsService = WindowsServiceHelpers.IsWindowsService();
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
-    Args = [.. arguments.Where(argument => argument is not (SystemAccount.ResetArgument or SystemAccount.IssueArgument))],
+    Args = [.. arguments.Where(argument => argument is not (SystemAccount.ResetArgument or SystemAccount.IssueArgument or InstallationCertificate.ToTrustArgument))],
     // Windows starts its services in a folder of its own, not in the one of the program.
     ContentRootPath = isWindowsService ? AppContext.BaseDirectory : null,
 });
 // The last one added wins: what the installation says is not changed by a variable of the machine.
 if (settingsFile is not null) builder.Configuration.AddJsonFile(Path.GetFullPath(settingsFile), optional: false);
+string DataPath() => Path.GetFullPath(builder.Configuration["Osme:DataPath"] ?? "data", builder.Environment.ContentRootPath);
+// Asked by the installer of Windows, which may do it with the server at work.
+if (arguments.Contains(InstallationCertificate.ToTrustArgument))
+{
+    Console.Out.WriteLine(InstallationCertificate.ToTrust(DataPath()));
+    return;
+}
 builder.Services.AddWindowsService(service => service.ServiceName = "OSME");
+if (OperatingSystem.IsWindows() && isWindowsService) builder.Services.AddSingleton<IHostLifetime, PromptServiceLifetime>();
 // Run by hand, the server says the password of the system account on its console: the log of
 // Windows, which .NET also writes to, is read by people who do not run the server. The run that
 // only issues a password writes none to any log, so there it stays on record that one was asked for.
@@ -50,6 +58,8 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException("Set the OSME_DB environment variable to the PostgreSQL connection string. See .env.example.");
 
 var app = builder.Build();
+// Before all the work of the start, which may take longer than Windows waits.
+if (isWindowsService) await app.Services.GetRequiredService<IHostLifetime>().WaitForStartAsync(CancellationToken.None);
 
 // The core's own tables come first: packages point at them.
 await using var dataSource = NpgsqlDataSource.Create(connectionString);
@@ -96,7 +106,7 @@ store.SetTranslations(packages);
 // All of it in one go: the catalogs first, with their factory values, then what points at them.
 await store.EnsureStructureAsync([.. documents.Values], app.Logger);
 
-var dataPath = Path.GetFullPath(builder.Configuration["Osme:DataPath"] ?? "data", builder.Environment.ContentRootPath);
+var dataPath = DataPath();
 // Before anything is written or cleared in it: the folder is of one server at a time.
 var held = DataFolder.Hold(dataPath);
 app.Lifetime.ApplicationStopped.Register(held.Dispose);
@@ -178,6 +188,13 @@ await attachments.StartAsync(app.Lifetime.ApplicationStopping);
 app.Lifetime.ApplicationStopping.Register(attachments.Dispose);
 app.Services.GetService<AttachmentsStarted>()?.Invoke(attachments);
 new ConversationApi(documentsApi, store, new Comments(dataSource, ordered), attachments, accounts).MapRoutes(app);
+
+if (isWindowsService)
+    _ = DatabaseWatch.UntilGoneAsync(connectionString, DatabaseWatch.Every, () =>
+    {
+        app.Logger.LogCritical("The database has been away for a minute. OSME ends, so that Windows starts both again");
+        Environment.Exit(1);
+    }, app.Lifetime.ApplicationStopping);
 
 // Unknown /api routes answer in the same shape as everything else.
 app.Map("/api/{**rest}", () => Api.NotFound());

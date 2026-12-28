@@ -25,6 +25,8 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 ; Once the files are being changed, stopping halfway would leave no program at all.
 AllowCancelDuringInstall=no
+; One at a time, whoever opened it.
+SetupMutex=OSME-setup,Global\OSME-setup
 PrivilegesRequired=admin
 
 ; Which machines it accepts is in checks.iss, to say it in plain words.
@@ -86,6 +88,14 @@ begin
   Result := SuppressibleMsgBox(Text, Kind, Buttons, Unattended);
 end;
 
+// Why this installer cannot be used with the data there is; empty when it can.
+function WhyTooOld: String;
+begin
+  Result := '';
+  if IsInstalled and IsBefore('{#Version}', VersionOfTheData) then
+    Result := FmtMessage(CustomMessage('IsOlder'), ['{#Version}', VersionOfTheData]);
+end;
+
 // Before the first screen, and before anything changes.
 function InitializeSetup: Boolean;
 var
@@ -112,16 +122,15 @@ begin
     exit;
   end;
 
-  Needed := NeededMB;
-  if IsInstalled then
+  Why := WhyTooOld;
+  if Why <> '' then
   begin
-    if IsBefore('{#Version}', VersionOfTheData) then
-    begin
-      Say(FmtMessage(CustomMessage('IsOlder'), ['{#Version}', VersionOfTheData]), mbCriticalError, MB_OK, IDOK);
-      exit;
-    end;
-    if VersionOfTheData <> '{#Version}' then Needed := Needed + CopyMB;
+    Say(Why, mbCriticalError, MB_OK, IDOK);
+    exit;
   end;
+
+  Needed := NeededMB;
+  if IsInstalled and (VersionOfTheData <> '{#Version}') then Needed := Needed + CopyMB;
 
   if not GetSpaceOnDisk64(ExpandConstant('{commonappdata}'), Free, Total) then
     RaiseException(SysErrorMessage(DLLGetLastError));
@@ -143,8 +152,9 @@ var
 begin
   Result := '';
   try
-    // Again: the first time was before the screens.
-    if IsFolderOfSomebodyElse then RaiseException(FmtMessage(CustomMessage('NotOurs'), [DataPath('')]));
+    // Before anything is read from it: the folder that was looked at before the screens may be another.
+    MakeFolders;
+    if WhyTooOld <> '' then RaiseException(WhyTooOld);
     StopService(Service);
     StopService(DatabaseService);
 
@@ -157,7 +167,7 @@ begin
     end
     else
     begin
-      if FileExists(UnfinishedPath) then
+      if FileExists(UnfinishedPath) and not FileExists(VersionPath) then
       begin
         DelTree(DataPath('database'), True, True, True);
         DeleteFile(SettingsPath);
@@ -169,12 +179,18 @@ begin
     end;
     if (Port = 0) or (DatabasePort = 0) then RaiseException(CustomMessage('NoPort'));
 
-    MakeFolders;
     if not IsNew and (VersionOfTheData <> '{#Version}') then CopyData;
   except
     Result := GetExceptionMessage;
+    UnmakeFolders;
     StartAgain;
   end;
+end;
+
+// However it ends: cancelled, or for a file that could not be copied.
+procedure DeinitializeSetup;
+begin
+  StartAgain;
 end;
 
 procedure MakeItWork;
@@ -191,6 +207,7 @@ begin
   end
   else
   begin
+    KeepPort(DatabasePort);
     MakeDatabaseService;
     StartService(DatabaseService);
   end;
@@ -199,6 +216,7 @@ begin
   DeleteFile(UnfinishedPath);
   MakeServerService;
   StartService(Service);
+  IsStopped := False;
   if not Answers(Port) then RaiseException(CustomMessage('DoesNotAnswer'));
 
   if WizardIsTaskSelected('network') then OpenNetwork(Port) else CloseNetwork;
@@ -242,26 +260,27 @@ var
 begin
   if CurPageID <> wpFinished then exit;
   Body := WizardForm.FinishedLabel;
-  if not Works then
+  if Works then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := CustomMessage('Finished');
+    Text := FmtMessage(CustomMessage('OnThisMachine'), [Address('')]);
+    if WizardIsTaskSelected('network') then
+    begin
+      Text := Text + #13#10#13#10 + FmtMessage(CustomMessage('OnOtherMachines'), [Lowercase(GetComputerNameString), IntToStr(Port)]);
+      if IsOnlyOnPublicNetworks then Text := Text + #13#10#13#10 + CustomMessage('PublicNetwork');
+    end;
+    if Password = '' then Text := Text + #13#10#13#10 + CustomMessage('SameAccounts');
+  end
+  else
   begin
     WizardForm.FinishedHeadingLabel.Caption := CustomMessage('NotFinished');
-    Body.Caption := WhatWentWrong;
-    Body.AdjustHeight;
-    exit;
+    Text := WhatWentWrong;
   end;
-
-  WizardForm.FinishedHeadingLabel.Caption := CustomMessage('Finished');
-  Text := FmtMessage(CustomMessage('OnThisMachine'), [Address('')]);
-  if WizardIsTaskSelected('network') then
-  begin
-    Text := Text + #13#10#13#10 + FmtMessage(CustomMessage('OnOtherMachines'), [Lowercase(GetComputerNameString), IntToStr(Port)]);
-    if IsOnlyOnPublicNetworks then Text := Text + #13#10#13#10 + CustomMessage('PublicNetwork');
-  end;
-  if Password = '' then Text := Text + #13#10#13#10 + CustomMessage('SameAccounts');
   Body.Caption := Text;
   Body.AdjustHeight;
 
   Bottom := Body.Top + Body.Height;
+  // Also when something failed after it was made: next time there would be none to show.
   if Password <> '' then
     Bottom := ShowPassword(Body.Parent, Body.Left, Bottom + ScaleY(12), Body.Width, Password);
   WizardForm.RunList.Top := Bottom + ScaleY(12);
@@ -284,5 +303,6 @@ begin
   if HasService(Service) then Run(System('sc.exe'), 'delete ' + Service);
   if HasService(DatabaseService) then Run(System('sc.exe'), 'delete ' + DatabaseService);
   CloseNetwork;
+  ReleasePort;
   StopTrusting;
 end;

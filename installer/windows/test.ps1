@@ -36,6 +36,9 @@ Invoke-AsGuest "mkdir $data&& echo mine> $data\mine.txt" | Out-Null
 Invoke-Setup $installer 'foreign-folder' -Expected 1
 Check 'a folder OSME did not make stays as it was' ((Get-ChildItem $data).Name -eq 'mine.txt' -and -not (Test-Path $program))
 Remove-Item -Recurse $data
+Invoke-WithoutRoom $installer 'no-room-at-all'
+Check 'without room it says how much is missing' ((Get-Content -Raw "$tried\no-room-at-all.log") -match '\d+ MB')
+Check 'and the machine is as it was' (-not (Test-Path $program) -and -not (Test-Path $data) -and -not (Get-Service OSME* -ErrorAction Ignore))
 
 Write-Output '--- Next to another PostgreSQL, and with the port 5080 taken'
 $others = @(Get-Trusted)
@@ -45,7 +48,14 @@ Start-Service postgresql-x64-17
 $taker = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 5080)
 $taker.Start()
 
-Invoke-Setup $installer 'install'
+# From the moment it looks for free ports, with the first look at the folder already done.
+$signal = Start-ThreadJob { while (-not (Get-Process netstat -ErrorAction Ignore)) { }; Set-Content C:\Users\Public\now '' }
+Check 'nobody else can leave anything where the data goes, while it is installed' (-not (Test-GuestManages "if not exist C:\Users\Public\now goto again`r`nmkdir $data\planted" {
+    Invoke-Setup $installer 'install' }))
+Check 'and they were trying' (Test-Path C:\Users\Public\now)
+Remove-Job -Force $signal
+Remove-Item C:\Users\Public\now
+CheckSame 'only the administrators and Windows are let in' 'BUILTIN\Administrators NT AUTHORITY\SYSTEM' ((Get-Acl $data).Access.IdentityReference.Value | Sort-Object)
 
 Check 'both services run' (@(Get-Service OSME, OSME-PostgreSQL | Where-Object Status -eq 'Running').Count -eq 2)
 $accounts = Get-CimInstance Win32_Service -Filter "Name like 'OSME%'"
@@ -56,12 +66,12 @@ CheckSame 'and the Start menu goes to it' 'URL=https://localhost:5081' (Get-Cont
 Check 'who had 5080 still has it' $taker.Server.IsBound
 Check 'the other PostgreSQL is still running' ((Get-Service postgresql-x64-17).Status -eq 'Running')
 Check 'the database only listens to this machine' (-not (Get-NetTCPConnection -LocalPort 54320 -State Listen | Where-Object LocalAddress -ne '127.0.0.1'))
+Check 'and Windows keeps its port for it' ((Get-KeptPorts) -match '54320 +54320 +\*')
 Check 'the licenses of what goes inside are there' (@('OSME', 'PostgreSQL', 'ICU', '.NET', 'Npgsql', 'libsodium - LICENSE', 'react - LICENSE', 'Inno Setup' |
     Where-Object { -not (Test-Path "$program\licenses\$_.txt") }).Count -eq 0)
 CheckSame 'nothing was left of making it' 'osme.json version' (Get-ChildItem "$data\config" | Sort-Object Name).Name
 
-$connection = (Get-Content -Raw $settings | ConvertFrom-Json).OSME_DB
-$env:PGPASSWORD = $connection -replace '.*Password=', ''
+$env:PGPASSWORD = Get-Key
 $PSNativeCommandUseErrorActionPreference = $false
 function Ask($User, $Database, $Query) { (& "$program\postgresql\bin\psql.exe" -X -h 127.0.0.1 -p 54320 -U $User -d $Database -Atc $Query 2>&1) -join "`n" }
 Check 'the superuser of the database cannot get in' ((Ask 'postgres' 'postgres' 'select 1') -like '*no pg_hba.conf entry*')
@@ -79,6 +89,31 @@ Check 'and for the port of OSME only' (($rule | Get-NetFirewallPortFilter).Local
 CheckSame 'this machine trusts the certificate in use, and no other of OSME' (Get-InUse) (Get-TrustedOfOsme)
 Check 'without its key' (-not (Get-Item "Cert:\LocalMachine\Root\$(Get-InUse)").HasPrivateKey)
 CheckSame 'so there is no warning' 200 (curl.exe --silent --show-error --output NUL --write-out '%{http_code}' https://localhost:5081/)
+
+Write-Output '--- As a service of Windows'
+$service = Get-CimInstance Win32_Service -Filter "Name = 'OSME'"
+function Start-OsmeWith($Argument) {
+    Stop-Service OSME
+    Invoke-CimMethod $service -MethodName Change -Arguments @{ PathName = "$($service.PathName)$Argument" } | Out-Null
+    Start-Service OSME
+    if (-not (Wait-Until { Test-Answers })) { throw 'OSME does not answer' }
+}
+Start-OsmeWith ' --reset-system-password'
+Start-OsmeWith ''
+Check 'a password it makes is not in the log of Windows, which says how to ask for one' (Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Osme.Host'; StartTime = $began } |
+    Where-Object Message -match '--issue-system-password')
+
+Stop-Service OSME
+$env:PGPASSWORD = Get-Key
+Start-Process "$program\postgresql\bin\psql.exe" -NoNewWindow -ArgumentList '-X', '-q', '-h', '127.0.0.1', '-p', '54320', '-U', 'osme', '-d', 'osme', '-c',
+    '"begin; lock table core.user_account in access exclusive mode; select pg_sleep(45)"'
+$env:PGPASSWORD = $null
+Start-Sleep 2
+Start-Service OSME
+Check 'a start longer than what Windows waits ends well' (-not (Test-Answers) -and (Wait-Until { Test-Answers } 180))
+
+Stop-Process -Force -Id (Get-Content "$data\database\postmaster.pid")[0]
+Check 'with its database fallen, both come back on their own' ((Wait-Until { (Get-Service OSME-PostgreSQL).Status -eq 'Stopped' }) -and (Wait-Until { Test-Answers } 240))
 
 Write-Output '--- Signing in'
 $temporary = & "$program\server\Osme.Host.exe" --settings-file $settings --issue-system-password 2>$null
@@ -127,7 +162,8 @@ Write-Output '--- The same version again: a missing file, and a certificate that
 $before = Get-InUse
 Stop-Service OSME
 Remove-Item "$data\data\osme-certificate.*", "$program\server\Osme.Core.dll"
-Invoke-Setup $installer 'repair'
+Check 'nobody else can read the key of the database while it works' (-not (Test-GuestManages "type $settings >nul 2>nul" {
+    Invoke-Setup $installer 'repair' }))
 Check 'the missing file is back' (Test-Path "$program\server\Osme.Core.dll")
 Check 'the certificate is another' ((Get-InUse) -ne $before)
 CheckSame 'the new one is trusted and the old one is not' (Get-InUse) (Get-TrustedOfOsme)
@@ -146,8 +182,7 @@ $process = (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 Invoke-Setup $older 'older' -Expected 1
 CheckSame 'an older one changes nothing' $process (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 
-fsutil.exe file createnew C:\filler ([int64](Get-PSDrive C).Free - 1GB) | Out-Null
-try { Invoke-Setup $newer 'no-room' -Expected 1 } finally { Remove-Item C:\filler }
+Invoke-WithoutRoom $newer 'no-room'
 Check 'without room for the copy, it says how much is missing' ((Get-Content -Raw "$tried\no-room.log") -match '\d+ MB')
 CheckSame 'and changes nothing' $process (Get-CimInstance Win32_Service -Filter "Name = 'OSME'").ProcessId
 
@@ -158,7 +193,11 @@ Check 'and nothing is left of the copy' (-not (Get-ChildItem "$data\backup"))
 Test-Kept 'and OSME works as it did'
 Check 'and starts with the machine' (-not (Get-Service OSME, OSME-PostgreSQL | Where-Object StartType -ne 'Automatic'))
 
+# As the Explorer does when an administrator opens the folder.
+icacls.exe $data /grant 'osme-guest:(OI)(CI)R' /Q | Out-Null
+Check 'somebody was let in by hand' (Read-AsGuest $settings)
 Invoke-Setup $newer 'update'
+Check 'updating leaves them out' (-not (Read-AsGuest $settings))
 CheckSame 'a newer one is installed' "$version.1" (Get-Installed)
 Check 'with its files' (Test-Path "$program\server\only-in-this-one.txt")
 CheckSame 'there is a copy of the data' "$version-$today" (Get-ChildItem "$data\backup").Name
@@ -168,10 +207,23 @@ Check 'that others cannot read' (-not (Read-AsGuest "$copy\config\osme.json") -a
 CheckSame 'on the same port' 5081 (Get-Port)
 Test-Kept 'with the same data'
 
+# What was left of making the database, if it could not be deleted then; and a folder of somebody next to the copy.
+Set-Content "$data\config\unfinished" ''
+New-Item -ItemType Directory "$data\backup\my own" | Out-Null
 Invoke-Setup $newest 'update-again'
+Check 'a folder that is not a copy stays' (Test-Path "$data\backup\my own")
+Remove-Item "$data\backup\my own"
 CheckSame 'the second time there is one copy, the last one' "$version.1-$today" (Get-ChildItem "$data\backup").Name
 Check 'and no files of the older one' (-not (Test-Path "$program\server\only-in-this-one.txt"))
 Test-Kept 'with the same data'
+
+# Both had fallen, and a file cannot be replaced: this one has to stay open, so nobody may close who has it.
+Stop-Service OSME, OSME-PostgreSQL -Force
+$open = [IO.File]::Open("$program\osme.ico", 'Open', 'Read', 'None')
+try { Invoke-Setup $newest 'stopped-halfway' '/NOCLOSEAPPLICATIONS' -Expected 5 } finally { $open.Close() }
+Check 'stopped halfway, both start with the machine as before' (-not (Get-Service OSME, OSME-PostgreSQL | Where-Object StartType -ne 'Automatic'))
+Invoke-Setup $newest 'repair-after-halfway'
+Test-Kept 'and opening it again leaves it working'
 
 Stop-Service OSME
 # In IPv4 and IPv6: with only one of them taken, OSME would answer in the other.
@@ -207,6 +259,7 @@ Invoke-Setup (Get-Item "$program\unins*.exe").FullName 'uninstall'
 Check 'no service is left' (-not (Get-Service OSME, OSME-PostgreSQL -ErrorAction Ignore))
 Check 'nor the program' (-not (Test-Path "$program\server"))
 Check 'nor anything in the Start menu' (-not (Get-ChildItem "$menu\OSME*"))
+Check 'nor the port of its database' ((Get-KeptPorts) -notmatch '54320 +54320 +\*')
 Check 'nor the rule of the network' (-not (Get-NetFirewallRule -DisplayName OSME -ErrorAction Ignore))
 CheckSame 'nor the trust in its certificate' '' (Get-TrustedOfOsme)
 CheckSame 'and only in its own' "$others" "$(Get-Trusted)"
@@ -218,6 +271,8 @@ Invoke-Setup $broken 'install-again' '/MERGETASKS=!network'
 Check 'without the box, no rule' (-not (Get-NetFirewallRule -DisplayName OSME -ErrorAction Ignore))
 Check 'system signs in with the password it had' (Send (New-Session) Post /api/session @{ username = 'system'; password = $own }).ok
 Test-Kept 'with the same data'
+$shown = Install-WithScreens $broken 'again' @('I accept the agreement', 'Next', 'Next', 'Install', 'Finish')
+Check 'the last screen shows no password, and says which accounts to use' (-not $shown.Password -and $shown.Text -match 'the accounts you already had')
 $taker.Stop()
 
 Write-Output '--- With its screens, and the data deleted by hand'
@@ -227,17 +282,27 @@ Invoke-Setup $installer 'folder-made-again' -Expected 1
 Check 'a folder somebody else made again is not taken either' (-not (Test-Path $program))
 Remove-Item -Recurse $data
 
+Start-Process $installer '/LANG=en'
+Wait-Button 'I accept the agreement'
+Invoke-Setup $installer 'second-at-once' -Expected 1
+Check 'with one open, a second one does nothing' (-not (Test-Path $program))
+Get-Process osme-setup* | Stop-Process -Force
+Start-Sleep 2
+
 Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Public
-$shown = Install-WithScreens 'es' @('Acepto el acuerdo', 'Siguiente', 'Siguiente', 'Instalar', 'Finalizar') 'Copiar'
+# In a Windows in English, so the language is asked for.
+$shown = Install-WithScreens $installer 'es' @('Acepto el acuerdo', 'Siguiente', 'Siguiente', 'Instalar', 'Finalizar') 'Copiar' '/LANG=es'
 Check 'it says that others cannot get in from a public network' ($shown.Text -match 'Windows tiene esta red como p')
 Check 'and opens the browser' (Wait-Until { Get-CimInstance Win32_Process | Where-Object CommandLine -match 'https://localhost:5080' })
 Check 'the password it showed works' (Send (New-Session) Post /api/session @{ username = 'system'; password = $shown.Password }).ok
 
+$key = Get-Key
 Remove-Osme
 Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private
-$shown = Install-WithScreens 'en' @('I accept the agreement', 'Next', 'Next', 'Install', 'Finish') 'Copy'
+$shown = Install-WithScreens $installer 'en' @('I accept the agreement', 'Next', 'Next', 'Install', 'Finish') 'Copy'
 Check 'and says nothing of it from a private one' ($shown.Text -notmatch 'has this network as public')
 Check 'the password it showed works' (Send (New-Session) Post /api/session @{ username = 'system'; password = $shown.Password }).ok
+Check 'each installation has a key of its own for its database' ($key -and (Get-Key) -ne $key)
 
 Write-Output '--- The temporary password is nowhere'
 # None of the ones of this test, nor anything with their shape.

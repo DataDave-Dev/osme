@@ -43,7 +43,7 @@ Se prueba en una máquina `windows-2025` de GitHub, con un flujo de trabajo de p
 
 ## 5. Comprobación automática y release
 
-- [ ] 5.1 Flujo de trabajo que en cada cambio compila el instalador y prueba en Windows instalar, entrar, actualizar, desinstalar y reinstalar, junto a un PostgreSQL ajeno y con el 5080 ocupado. Cierra: verde en un pull request, y rojo con un fallo puesto a propósito.
+- [x] 5.1 Flujo de trabajo que en cada cambio compila el instalador y prueba en Windows instalar, entrar, actualizar, desinstalar y reinstalar, junto a un PostgreSQL ajeno y con el 5080 ocupado. Cierra: verde en un pull request, y rojo con un fallo puesto a propósito. **2026-12-28:** en verde en la corrida 52347609277 de `installer`, unos 8 minutos de prueba. Con un fallo puesto a propósito en la rama de ensayos (la base no deja entrar a OSME) queda en rojo y dice por qué: corrida 52347651483.
 - [x] 5.2 Que esa prueba busque la contraseña temporal en el Visor de eventos, las carpetas y los registros. Cierra: no aparece. **2026-12-28** (corrida 52345569732 de `installer`): ninguna contraseña temporal, ni nada con su forma, en el Visor de eventos, las carpetas de datos, los registros del instalador ni la carpeta temporal; una puesta a propósito sí se encuentra.
 - [ ] 5.3 Flujo de trabajo de la etiqueta: borrador con el `.exe` y su huella, y fallo si la versión no coincide. Cierra: probado sin publicar nada, con un desarrollador empujando la etiqueta de prueba. **2026-12-28, parcial:** construido en `.github/workflows/installer.yml`. Falta probarlo: la etiqueta la empuja un desarrollador.
 

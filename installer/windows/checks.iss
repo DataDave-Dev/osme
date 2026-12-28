@@ -48,6 +48,19 @@ begin
   Result := ComparePackedVersion(A, B) < 0;
 end;
 
+// Whether a folder is named as the copies are, a version and a date: 0.1.0-2026-12-28.
+function IsNameOfCopy(Name: String): Boolean;
+var
+  Version: Int64;
+  Date: String;
+  I: Integer;
+begin
+  Date := Copy(Name, Length(Name) - 10, 11);
+  for I := 1 to Length(Date) do
+    if (Date[I] >= '0') and (Date[I] <= '9') then Date[I] := '0';
+  Result := (Date = '-0000-00-00') and StrToVersion(Copy(Name, 1, Length(Name) - 11), Version);
+end;
+
 // Whether something listens on the port, in the answer of netstat. Only the numbers are read:
 // the words change with the language of Windows. Who only listens has nobody at the other end, port 0.
 function IsListedAsBusy(Lines: TArrayOfString; Port: Integer): Boolean;

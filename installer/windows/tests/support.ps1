@@ -30,6 +30,11 @@ function Invoke-Setup($File, $Name, [string[]] $More = @(), $Expected = 0) {
     }
 }
 
+function Invoke-WithoutRoom($File, $Name) {
+    fsutil.exe file createnew C:\filler ([int64](Get-PSDrive C).Free - 1GB) | Out-Null
+    try { Invoke-Setup $File $Name -Expected 1 } finally { Remove-Item C:\filler }
+}
+
 # The same program as another version, to try updating.
 function New-Setup($Version, $Extra) {
     if ($Extra) { Set-Content "$out\files\server\$Extra" 'x' }
@@ -50,6 +55,7 @@ function Remove-Osme {
 # --- OSME ---
 
 function Get-Port { (Get-Content -Raw $settings | ConvertFrom-Json).Osme.Port }
+function Get-Key { (Get-Content -Raw $settings | ConvertFrom-Json).OSME_DB -replace '.*Password=', '' }
 function Get-Address { "https://localhost:$(Get-Port)" }
 function New-Session { [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
 
@@ -58,6 +64,9 @@ function Send($Session, $Method, $Path, $Body) {
     Invoke-RestMethod "$(Get-Address)$Path" -Method $Method -Body $json -ContentType 'application/json' -Headers @{ Origin = Get-Address } `
         -WebSession $Session -SkipCertificateCheck -SkipHttpErrorCheck
 }
+
+function Test-Answers { try { (Send (New-Session) Get /api/session).ok } catch { $false } }
+function Get-KeptPorts { (netsh.exe interface ipv4 show excludedportrange protocol=tcp) -join "`n" }
 
 # That the ticket and the attachment of the test are there, for the account of the test.
 function Test-Kept($What) {
@@ -72,7 +81,7 @@ function Test-Kept($What) {
 # The certificates this machine trusts with its own name, which is the one of OSME too.
 function Get-Trusted { Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -eq "CN=$env:COMPUTERNAME" | ForEach-Object Thumbprint }
 function Get-TrustedOfOsme { Get-Trusted | Where-Object { $_ -notin $others } }
-function Get-InUse { [Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadCertificateFromFile("$data\data\osme-certificate.cer").Thumbprint }
+function Get-InUse { [Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadPkcs12FromFile("$data\data\osme-certificate.pfx", $null).Thumbprint }
 
 # --- Somebody who can sign in to Windows and is not an administrator ---
 
@@ -114,6 +123,19 @@ function Test-AsksForAdministrator($Path) {
 function Read-AsGuest($Path) {
     if (-not (Test-Path $Path)) { throw "There is no $Path" }
     (Invoke-AsGuest "type `"$Path`" >nul && echo it was read") -match 'it was read'
+}
+
+# Has them try something over and over while something else is done, and gives whether they ever could.
+function Test-GuestManages($Command, [scriptblock] $Meanwhile) {
+    Set-Content C:\Users\Public\try.cmd "@echo off`r`n:again`r`nif exist C:\Users\Public\enough exit`r`n$Command`r`nif errorlevel 1 goto again`r`necho yes> C:\Users\Public\managed"
+    $run = Start-Process cmd.exe -ArgumentList '/c C:\Users\Public\try.cmd' -Credential $guest -WorkingDirectory C:\ -PassThru
+    try { & $Meanwhile | Out-Null } finally {
+        Set-Content C:\Users\Public\enough ''
+        if (-not $run.WaitForExit(30000)) { taskkill.exe /T /F /PID $run.Id | Out-Null }
+        $managed = Test-Path C:\Users\Public\managed
+        Remove-Item C:\Users\Public\try.cmd, C:\Users\Public\enough, C:\Users\Public\managed -ErrorAction Ignore
+    }
+    $managed
 }
 
 # --- The screens ---
@@ -209,18 +231,20 @@ function Save-Screen($Name, $Button) {
     }
 }
 
-# The password on the screen.
-function Get-Shown { ([Screens]::Shown() | Where-Object Kind -eq 'TNewEdit')[0].Text }
+# The password on the screen, if there is one.
+function Get-Shown { [Screens]::Shown() | Where-Object Kind -eq 'TNewEdit' | Select-Object -First 1 -ExpandProperty Text }
 
 # As a person would: page by page, with a picture of each.
-function Install-WithScreens($Language, $Buttons, $CopyButton) {
-    Start-Process $installer -ArgumentList "/LANG=$Language", "/LOG=`"$tried\screens-$Language.log`""
+function Install-WithScreens($File, $Name, $Buttons, $CopyButton, [string[]] $More = @()) {
+    Start-Process $File -ArgumentList (@("/LOG=`"$tried\screens-$Name.log`"") + $More)
     $page = 0
     foreach ($button in $Buttons) {
         $page++
-        Save-Screen "$Language-$page" $button
+        Save-Screen "$Name-$page" $button
         if ($button -eq $Buttons[-1]) {
             $shown = [pscustomobject]@{ Password = Get-Shown; Text = ([Screens]::Shown().Text) -join "`n" }
+        }
+        if ($button -eq $Buttons[-1] -and $CopyButton) {
             Set-Clipboard 'something else'
             Push-Button $CopyButton
             if ((Get-Clipboard) -ne $shown.Password) { throw 'The button does not copy the password' }

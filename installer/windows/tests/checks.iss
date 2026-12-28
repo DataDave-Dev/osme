@@ -58,6 +58,14 @@ begin
   Expect('The same one', 'no', YesNo(IsBefore('0.1.0', '0.1.0')));
   Expect('A newer one', 'no', YesNo(IsBefore('1.0.0', '0.10.0')));
 
+  Expect('A copy', 'yes', YesNo(IsNameOfCopy('0.1.0-2026-12-28')));
+  Expect('A copy of a longer version', 'yes', YesNo(IsNameOfCopy('0.10.0.1-2026-12-28')));
+  Expect('A folder of somebody', 'no', YesNo(IsNameOfCopy('january backup')));
+  Expect('One with a date', 'no', YesNo(IsNameOfCopy('mine-2026-12-28')));
+  Expect('Only a date', 'no', YesNo(IsNameOfCopy('2026-12-28')));
+  Expect('A copy with something else', 'no', YesNo(IsNameOfCopy('0.1.0-2026-12-28 (2)')));
+  Expect('One not finished', 'no', YesNo(IsNameOfCopy('unfinished')));
+
   // As a Windows in German answers.
   Lines := ['Aktive Verbindungen', '', '  Proto  Lokale Adresse         Remoteadresse          Status',
     '  TCP    0.0.0.0:135            0.0.0.0:0              ABH' + #214 + 'REN',
