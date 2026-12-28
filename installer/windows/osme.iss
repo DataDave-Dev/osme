@@ -36,8 +36,21 @@ Name: es; MessagesFile: "compiler:Languages\Spanish.isl,texts.es.isl"
 [Files]
 Source: "{#Files}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[Registry]
+; The account of the service cannot make its own source in the log of Windows, and without one what it says is lost.
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\EventLog\Application\Osme.Host"; ValueType: expandsz; ValueName: "EventMessageFile"; ValueData: "{app}\server\System.Diagnostics.EventLog.Messages.dll"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\EventLog\Application\Osme.Host"; ValueType: dword; ValueName: "TypesSupported"; ValueData: "7"
+
 [Code]
 #include "checks.iss"
+#include "steps.iss"
+
+var
+  Port, DatabasePort: Integer;
+  // Empty when the installation uses the data of an earlier one.
+  Password: String;
+  // What went wrong once the program was copied; empty when all went well.
+  Problem: String;
 
 function Say(Text: String; Kind: TMsgBoxType; Buttons, Unattended: Integer): Integer;
 begin
@@ -74,4 +87,92 @@ begin
 
   Result := not IsWindows10(Windows.Major, Windows.Build, IsServer)
     or (Say(CustomMessage('OnWindows10'), mbConfirmation, MB_YESNO, IDYES) = IDYES);
+end;
+
+// With the files not copied yet: what can still stop the installation without leaving anything halfway.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Settings: AnsiString;
+begin
+  Result := '';
+  try
+    StopService(Service);
+    StopService(DatabaseService);
+
+    if FileExists(UnfinishedPath) then
+    begin
+      DelTree(DataPath('database'), True, True, True);
+      DeleteFile(SettingsPath);
+    end;
+
+    if LoadStringFromFile(SettingsPath, Settings) then
+    begin
+      Port := NumberAfter('"Port":', String(Settings));
+      DatabasePort := NumberAfter(';Port=', String(Settings));
+    end
+    else if DirExists(DataPath('database')) then
+      Result := FmtMessage(CustomMessage('NoSettings'), [DataPath('database'), SettingsPath])
+    else
+    begin
+      Port := FreePort(FirstPort);
+      DatabasePort := FreePort(FirstDatabasePort);
+    end;
+    if (Result = '') and ((Port = 0) or (DatabasePort = 0)) then
+      Result := CustomMessage('NoPort');
+  except
+    Result := GetExceptionMessage;
+  end;
+end;
+
+procedure MakeItWork;
+var
+  Key: String;
+  IsNew: Boolean;
+begin
+  IsNew := not FileExists(SettingsPath);
+  MakeFolders;
+  if IsNew then
+  begin
+    Write(UnfinishedPath, '');
+    Key := NewKey;
+    MakeDatabase(DatabasePort, Key);
+    SaveSettings(Port, DatabasePort, Key);
+    Password := NewSystemPassword;
+    DeleteFile(UnfinishedPath);
+  end
+  else
+  begin
+    MakeDatabaseService;
+    Run(System('net.exe'), 'start ' + DatabaseService);
+  end;
+  MakeServerService;
+  Run(System('net.exe'), 'start ' + Service);
+  if not Answers(Port) then RaiseException(CustomMessage('DoesNotAnswer'));
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then exit;
+  try
+    MakeItWork;
+  except
+    Problem := GetExceptionMessage;
+    Log('OSME was left without working: ' + Problem);
+    Say(FmtMessage(CustomMessage('DoesNotWork'), [Problem]), mbCriticalError, MB_OK, IDOK);
+  end;
+end;
+
+// For whoever installs without screens.
+function GetCustomSetupExitCode: Integer;
+begin
+  if Problem = '' then Result := 0 else Result := 1;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep <> usUninstall then exit;
+  StopService(Service);
+  StopService(DatabaseService);
+  if HasService(Service) then Run(System('sc.exe'), 'delete ' + Service);
+  if HasService(DatabaseService) then Run(System('sc.exe'), 'delete ' + DatabaseService);
 end;

@@ -7,6 +7,11 @@ const
   FirstBuildOfServer2022 = 20348;
   NeededMB = 2048;
 
+function EndsWith(Tail, Text: String): Boolean;
+begin
+  Result := (Length(Text) >= Length(Tail)) and (Copy(Text, Length(Text) - Length(Tail) + 1, Length(Tail)) = Tail);
+end;
+
 // The name of the text that says why OSME cannot be installed there; empty when it can.
 function WhyNotThisMachine(Major, Build: Cardinal; IsServer, IsX64: Boolean): String;
 begin
@@ -31,4 +36,58 @@ function MissingMB(FreeBytes: Int64; Needed: Integer): Int64;
 begin
   Result := Int64(Needed) - FreeBytes div 1048576;
   if Result < 0 then Result := 0;
+end;
+
+// Whether something listens on the port, in the answer of netstat. Only the numbers are read:
+// the words change with the language of Windows. Who only listens has nobody at the other end, port 0.
+function IsListedAsBusy(Lines: TArrayOfString; Port: Integer): Boolean;
+var
+  I: Integer;
+  Parts: TArrayOfString;
+begin
+  Result := False;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    Parts := StringSplit(Trim(Lines[I]), [' '], stExcludeEmpty);
+    if (GetArrayLength(Parts) >= 3) and (Parts[0] = 'TCP') then
+      if EndsWith(':' + IntToStr(Port), Parts[1]) and EndsWith(':0', Parts[2]) then
+        Result := True;
+  end;
+end;
+
+// Whether Windows keeps the port for itself, in the answer of netsh: rows with the first and the last.
+function IsListedAsKept(Lines: TArrayOfString; Port: Integer): Boolean;
+var
+  I: Integer;
+  Parts: TArrayOfString;
+begin
+  Result := False;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    Parts := StringSplit(Trim(Lines[I]), [' '], stExcludeEmpty);
+    if GetArrayLength(Parts) >= 2 then
+      if (StrToIntDef(Parts[0], 0) > 0) and (StrToIntDef(Parts[0], 0) <= Port) and (Port <= StrToIntDef(Parts[1], 0)) then
+        Result := True;
+  end;
+end;
+
+// The number after a mark in a text, or 0: the ports in the settings this installer wrote.
+function NumberAfter(Mark, Text: String): Integer;
+var
+  At: Integer;
+  Digits: String;
+begin
+  At := Pos(Mark, Text);
+  Digits := '';
+  if At > 0 then
+  begin
+    At := At + Length(Mark);
+    while (At <= Length(Text)) and (Text[At] = ' ') do At := At + 1;
+    while (At <= Length(Text)) and (Text[At] >= '0') and (Text[At] <= '9') do
+    begin
+      Digits := Digits + Text[At];
+      At := At + 1;
+    end;
+  end;
+  Result := StrToIntDef(Digits, 0);
 end;
