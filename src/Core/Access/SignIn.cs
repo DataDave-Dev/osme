@@ -12,6 +12,15 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     public const int MaxFailedAttempts = 5;
     public static readonly TimeSpan LockTime = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// Whether an account is in its wait. One that ends later than a wait lasts was set before the
+    /// clock of the machine was set back, and does not count: it would keep the account out for
+    /// hours. As with the records, a minute is taken for an adjustment. Decided by David De Leon
+    /// (DataDave-Dev) on 2026-12-29.
+    /// </summary>
+    internal static bool IsWaiting(DateTimeOffset? lockedUntil, DateTimeOffset now) =>
+        lockedUntil > now && lockedUntil <= now + LockTime + TimeSpan.FromMinutes(1);
+
     /// <summary>How many sign-ins one network address may try in <see cref="AttemptsWindow"/>, right or wrong.</summary>
     public const int MaxAttemptsPerAddress = 10;
     public static readonly TimeSpan AttemptsWindow = TimeSpan.FromMinutes(1);
@@ -84,7 +93,6 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     public async Task<SignInResult?> SignInAsync(
         string username, string password, string? from = null, CancellationToken cancel = default)
     {
-        var now = clock.GetUtcNow();
         var address = from ?? "an unknown address";
         username = UsernameRules.Normalize(username);
         Guid id;
@@ -126,9 +134,12 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
                 lockedUntil = exists && !reader.IsDBNull(5) ? reader.GetFieldValue<DateTimeOffset>(5) : null;
             }
 
+            // Asked with the row locked: an attempt that stood in line for it knows a wait set meanwhile.
+            var now = clock.GetUtcNow();
+
             // An unknown user, and a deactivated or waiting account, are refused without counting
             // or extending the wait.
-            if (!isActive || lockedUntil > now)
+            if (!isActive || IsWaiting(lockedUntil, now))
             {
                 await PasswordHasher.VerifyAgainstNothingAsync(password, cancel);
                 await CommitAsWrittenAsync(connection, transaction, cancel);

@@ -30,8 +30,8 @@ public sealed class TestClock : TimeProvider
 
     /// <summary>
     /// Moves the clock forward to a whole second, about <paramref name="time"/> from now, firing no
-    /// timer: the clock of the server never goes back, and the base keeps microseconds, so only
-    /// then is what was stored exactly what the clock said.
+    /// timer: the clock of the records does not follow one that goes back a little, and the base
+    /// keeps microseconds, so only then is what was stored exactly what the clock said.
     /// </summary>
     public DateTimeOffset MoveToSecond(TimeSpan time)
     {

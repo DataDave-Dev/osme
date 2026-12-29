@@ -163,7 +163,6 @@ public sealed class Accounts(
     public async Task<IReadOnlyList<FieldError>> ChangeOwnPasswordAsync(
         Guid accountId, Guid sessionId, string currentPassword, string password, CancellationToken cancel = default)
     {
-        var now = clock.GetUtcNow();
         var errors = new List<FieldError>();
         string username;
 
@@ -186,10 +185,13 @@ public sealed class Accounts(
                 username = reader.GetString(3);
             }
 
+            // Asked with the row locked, as when signing in.
+            var now = clock.GetUtcNow();
+
             // A wrong current password counts as a failed attempt, in the same count as signing in;
             // while the account waits nothing is accepted, and the answer does not tell the two apart.
             bool isRight;
-            if (lockedUntil > now)
+            if (SignIn.IsWaiting(lockedUntil, now))
             {
                 await PasswordHasher.VerifyAgainstNothingAsync(currentPassword, cancel);
                 isRight = false;

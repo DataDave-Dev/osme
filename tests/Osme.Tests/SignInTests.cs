@@ -80,6 +80,37 @@ public class SignInTests
         Assert.NotNull(await access.SignIn.SignInAsync("mlopez", Right));
     }
 
+    [Theory]
+    [InlineData("00:00:30", false)]
+    [InlineData("00:01:00", false)]
+    [InlineData("00:01:01", true)]
+    [InlineData("06:00:00", true)]
+    public async Task A_wait_set_before_the_clock_was_set_back_more_than_a_minute_does_not_count(string back, bool goesIn)
+    {
+        await using var access = await AccessDatabase.CreateAsync();
+        await access.AddAccountAsync("mlopez");
+        for (var i = 0; i < 5; i++) await access.SignIn.SignInAsync("mlopez", Wrong);
+
+        access.Clock.Now -= TimeSpan.Parse(back, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(goesIn, await access.SignIn.SignInAsync("mlopez", Right) is not null);
+    }
+
+    [Fact]
+    public async Task Whoever_keeps_failing_after_the_clock_was_set_back_waits_again()
+    {
+        await using var access = await AccessDatabase.CreateAsync();
+        await access.AddAccountAsync("mlopez");
+        for (var i = 0; i < 5; i++) await access.SignIn.SignInAsync("mlopez", Wrong);
+        access.Clock.Now -= TimeSpan.FromHours(6);
+
+        for (var i = 0; i < 5; i++) await access.SignIn.SignInAsync("mlopez", Wrong);
+
+        Assert.Null(await access.SignIn.SignInAsync("mlopez", Right));
+        access.Clock.Advance(Wait);
+        Assert.NotNull(await access.SignIn.SignInAsync("mlopez", Right));
+    }
+
     [Fact]
     public async Task Four_failures_do_not_lock_and_a_success_starts_the_count_again()
     {

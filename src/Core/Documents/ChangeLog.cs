@@ -120,7 +120,8 @@ public sealed class ChangeLog(NpgsqlDataSource dataSource)
     public async IAsyncEnumerable<ChangeLogEntry> StreamAsync(
         ChangeLogFilter filter, int? limit = null, [EnumeratorCancellation] CancellationToken cancel = default)
     {
-        // The identifier is a UUID version 7: its order is the order in which the changes happened.
+        // The identifier is a UUID version 7: its order is the order in which the changes happened,
+        // except across a clock set back (OrderedClock).
         await using var command = dataSource.CreateCommand($"""
             SELECT l.id, l.occurred_at, l.user_account_id, {Accounts.NameSql}, u.username, l.document_key, l.record_id, l.action, l.changes::text
             FROM core.change_log l LEFT JOIN core.user_account u ON u.id = l.user_account_id

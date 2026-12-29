@@ -472,6 +472,19 @@ public class UsersApiTests
     }
 
     [Fact]
+    public async Task An_account_locked_before_the_clock_was_set_back_does_not_show_as_locked()
+    {
+        await using var server = await StartAsync();
+        await server.ReadyAsync("mlopez");
+        for (var i = 0; i < 5; i++) await OsmeApp.SignInAsync(server.App.Browser(), "mlopez", "Wrong000!");
+        Assert.True((await server.UserAsync("mlopez")).GetProperty("isLocked").GetBoolean());
+
+        server.App.Clock.Now -= TimeSpan.FromHours(6);
+
+        Assert.False((await server.UserAsync("mlopez")).GetProperty("isLocked").GetBoolean());
+    }
+
+    [Fact]
     public async Task A_locked_account_shows_as_locked_and_unlocked_it_gets_in_at_once()
     {
         await using var server = await StartAsync();

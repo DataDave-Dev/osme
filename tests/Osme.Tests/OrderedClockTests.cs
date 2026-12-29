@@ -43,14 +43,16 @@ public class OrderedClockTests
         Assert.Equal(TimeSpan.FromMicroseconds(1), after - before);
     }
 
-    [Fact]
-    public void A_clock_set_back_more_than_a_minute_is_followed_and_the_order_starts_again_there()
+    [Theory]
+    [InlineData("00:01:00.000001")]
+    [InlineData("06:00:00")]
+    public void A_clock_set_back_more_than_a_minute_is_followed_and_the_order_starts_again_there(string back)
     {
         var inner = new TestClock { Now = new DateTimeOffset(2026, 12, 29, 20, 40, 0, TimeSpan.Zero) };
         var clock = new OrderedClock(inner);
         clock.GetUtcNow();
 
-        inner.Now -= TimeSpan.FromHours(6);
+        inner.Now -= TimeSpan.Parse(back, System.Globalization.CultureInfo.InvariantCulture);
         var first = clock.GetUtcNow();
         var second = clock.GetUtcNow();
 
