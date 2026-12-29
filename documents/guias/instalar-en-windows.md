@@ -13,6 +13,8 @@ No hay que instalar nada antes: OSME trae su propia base de datos. Si la máquin
 ## Instalar
 
 1. **Descargue** `osme-setup-<versión>-x64.exe` de la [página de versiones de OSME](https://github.com/DataDave-Dev/osme/releases).
+
+   Si el navegador avisa que el archivo "no se descarga habitualmente", es por lo mismo que el aviso del paso 3. En Edge, escriba `edge://downloads` en la barra de direcciones, busque el archivo y elija **Conservar**.
 2. **Compruebe que es el original** (opcional). La página de la versión trae su huella SHA-256. En la carpeta de la descarga, abra una terminal y escriba:
 
    ```
@@ -20,7 +22,11 @@ No hay que instalar nada antes: OSME trae su propia base de datos. Si la máquin
    ```
 
    Si lo que aparece no es igual a la huella de la página, bórrelo y no lo abra.
-3. **Ábralo con doble clic.** Windows muestra "Windows protegió su PC", porque el instalador todavía no lleva una firma de pago. Elija **Más información** y luego **Ejecutar de todas formas**. Después Windows pide permiso para hacer cambios: acepte.
+3. **Ábralo con doble clic.** Windows muestra "Windows protegió su PC", porque el instalador todavía no lleva una firma de pago. Elija **Más información** y luego **Ejecutar de todas formas**. Si lo descargó con Edge y ya eligió Conservar, puede que este aviso no salga. Después Windows pide permiso para hacer cambios: acepte.
+
+   ![Aviso "Windows protegió su PC", y lo que muestra al elegir Más información](../imagenes/windows-protegio-su-pc.png)
+
+   El color del aviso cambia de una máquina a otra.
 4. **Elija el idioma, acepte la licencia** y siga. La casilla "Permitir que otros equipos de la red usen OSME" viene marcada; quítela solo si nadie más va a entrar.
 5. **Anote la contraseña.** La última pantalla muestra la dirección de OSME, el usuario `system` y una contraseña temporal, con un botón para copiarla. No se vuelve a mostrar.
 
@@ -108,7 +114,7 @@ Si recupera `C:\ProgramData\OSME` desde un respaldo hecho por usted, el instalad
 
 ## Quitar OSME
 
-En Configuración, Aplicaciones, busque **OSME** y elija **Desinstalar**. Se va el programa y se quedan los datos, en `C:\ProgramData\OSME`: si vuelve a instalar OSME, los usa.
+En Configuración, Aplicaciones, busque **OSME** y elija **Desinstalar**. Windows dice que se va también "su información relacionada", pero solo se va el programa. Los datos se quedan en `C:\ProgramData\OSME`: si vuelve a instalar OSME, los usa.
 
 Para borrarlos también, después de desinstalar borre esa carpeta. No se pueden recuperar.
 
