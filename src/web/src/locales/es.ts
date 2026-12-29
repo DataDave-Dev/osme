@@ -9,6 +9,7 @@ export const es = {
   forbidden: 'Tu cuenta no tiene permiso para esto.',
   noDocuments: 'Todavía no hay ningún módulo instalado.',
   empty: 'Todavía no hay ninguno.',
+  listLimit: 'Se muestran los {n} más recientes.',
   createFirst: 'Crear el primero',
   create: 'Nuevo',
   newTitle: 'Nuevo: {label}',

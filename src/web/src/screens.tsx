@@ -30,6 +30,9 @@ export function Loaded<T>({ load, children }: { load: { state: Load<T>; retry: (
   )
 }
 
+/** How many records the server delivers at most, except of a catalog: with that many, there may be older ones. */
+const LIST_LIMIT = 100
+
 interface DocumentScreenProps {
   documentKey: string
 }
@@ -99,6 +102,7 @@ export function ListScreen({ documentKey, canCreate = true }: DocumentScreenProp
                 </table>
               </div>
             )}
+            {!document.catalog && records.length >= LIST_LIMIT && <p className="hint">{t('listLimit', { n: LIST_LIMIT })}</p>}
           </>
         )
       }}
