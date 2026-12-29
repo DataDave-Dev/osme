@@ -19,8 +19,12 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     // ponytail: kept in memory, per server. With several servers behind one name each counts its
     // own; a shared count belongs in the database when that day comes.
     private const int AddressesBeforeSweep = 10_000;
-    private readonly Dictionary<string, Queue<DateTimeOffset>> _attempts = [];
-    private DateTimeOffset _sweptAt = DateTimeOffset.MinValue;
+    // Timestamps and not hours: a machine whose clock is set back would keep the attempts made
+    // before that in its future, and an address out for hours.
+    private readonly Dictionary<string, Queue<long>> _attempts = [];
+    private long? _sweptAt;
+
+    private bool IsRecent(long at) => clock.GetElapsedTime(at) < AttemptsWindow;
 
     /// <summary>How many addresses are being remembered: for the tests of the sweep.</summary>
     internal int CountedAddresses
@@ -34,11 +38,10 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     /// <summary>Whether an address still has an attempt in this minute, without counting one.</summary>
     public bool HasAttemptsLeft(string? from)
     {
-        var now = clock.GetUtcNow();
         lock (_attempts)
         {
             return !_attempts.TryGetValue(from ?? "", out var recent)
-                || recent.Count(at => at > now - AttemptsWindow) < MaxAttemptsPerAddress;
+                || recent.Count(IsRecent) < MaxAttemptsPerAddress;
         }
     }
 
@@ -50,23 +53,22 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     /// </summary>
     public bool TryCountAttempt(string? from)
     {
-        var now = clock.GetUtcNow();
         var address = from ?? "";
         lock (_attempts)
         {
             // Addresses that stopped trying are forgotten, so the list cannot grow without end.
             // At most once per window: with that many addresses all still trying, a sweep removes nothing.
-            if (_attempts.Count >= AddressesBeforeSweep && _sweptAt <= now - AttemptsWindow)
+            if (_attempts.Count >= AddressesBeforeSweep && !(_sweptAt is { } swept && IsRecent(swept)))
             {
-                _sweptAt = now;
-                foreach (var idle in _attempts.Where(a => a.Value.All(at => at <= now - AttemptsWindow)).Select(a => a.Key).ToList())
+                _sweptAt = clock.GetTimestamp();
+                foreach (var idle in _attempts.Where(a => !a.Value.Any(IsRecent)).Select(a => a.Key).ToList())
                     _attempts.Remove(idle);
             }
 
-            if (!_attempts.TryGetValue(address, out var recent)) _attempts[address] = recent = new Queue<DateTimeOffset>();
-            while (recent.TryPeek(out var oldest) && oldest <= now - AttemptsWindow) recent.Dequeue();
+            if (!_attempts.TryGetValue(address, out var recent)) _attempts[address] = recent = new Queue<long>();
+            while (recent.TryPeek(out var oldest) && !IsRecent(oldest)) recent.Dequeue();
             if (recent.Count >= MaxAttemptsPerAddress) return false;
-            recent.Enqueue(now);
+            recent.Enqueue(clock.GetTimestamp());
             return true;
         }
     }

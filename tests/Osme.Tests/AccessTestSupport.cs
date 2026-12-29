@@ -10,12 +10,19 @@ public sealed class TestClock : TimeProvider
 
     public override DateTimeOffset GetUtcNow() => Now;
 
+    private long _elapsed;
+
+    /// <summary>The time that has passed: setting <see cref="Now"/> changes the hour, as someone who sets the clock, and not this.</summary>
+    public override long GetTimestamp() => _elapsed;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
     private readonly List<ManualTimer> _timers = [];
 
     /// <summary>Moves the clock and fires, before returning, every timer made with it that came due.</summary>
     public void Advance(TimeSpan time)
     {
         Now += time;
+        _elapsed += time.Ticks;
         List<ManualTimer> due;
         lock (_timers) due = [.. _timers.Where(t => t.Due <= Now)];
         foreach (var timer in due) timer.Fire(Now);

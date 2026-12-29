@@ -135,6 +135,11 @@ Llevado aquí el 2026-12-28 por la prueba en una PC real del change `0-5-1`. No 
 
 - **En Edge salen dos ojos en el campo de la contraseña:** el del navegador y el de OSME. Los dos sirven y hacen lo mismo. Sin change asignado; sin issue todavía.
 
+Encontrado el 2026-12-29 al preparar el release, en la instalación de prueba del change `0-5-1`.
+
+- **Un reloj adelantado que se corrige con OSME encendido dejaba a la gente fuera y fechaba en el futuro.** Pasa en máquinas virtuales y en equipos con Windows y Linux, que encienden con horas de más. Las entradas hechas antes de la corrección seguían contando durante horas, y al sumar diez desde una dirección nadie más entraba desde ella; lo que se guardaba llevaba la hora adelantada hasta reiniciar OSME. **Corregido el 2026-12-29**, sin change: David De Leon (DataDave-Dev) decidió corregirlo antes de publicar, y que los registros sigan la hora real cuando el reloj retrocede más de un minuto; con menos se conserva el orden. Lo escrito antes de la corrección conserva su hora y puede verse fuera de orden.
+- **Lo que ese reloj deja guardado sigue con su hora:** una cuenta bloqueada por contraseñas falladas mientras iba adelantado sigue bloqueada hasta que la hora real llegue, salvo que un administrador la desbloquee en Usuarios, y una sesión abierta entonces dura de más esas mismas horas. Leído en el código, sin verlo en pantalla. Sin change asignado; sin issue todavía.
+
 ## Para las notas del release 0.1
 
 Lo que quien actualiza o instala tiene que saber y no se ve en pantalla. Se junta aquí hasta que se prepare el release (David De Leon, DataDave-Dev, 2026-12-02); el release se lanza como dice [proceso/releases.md](../../proceso/releases.md).

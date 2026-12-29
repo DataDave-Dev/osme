@@ -36,10 +36,26 @@ public class OrderedClockTests
         var clock = new OrderedClock(inner);
         var before = clock.GetUtcNow();
 
-        inner.Now -= TimeSpan.FromHours(1);
+        // A minute, the most that is taken for an adjustment.
+        inner.Now -= TimeSpan.FromMinutes(1);
         var after = clock.GetUtcNow();
 
         Assert.Equal(TimeSpan.FromMicroseconds(1), after - before);
+    }
+
+    [Fact]
+    public void A_clock_set_back_more_than_a_minute_is_followed_and_the_order_starts_again_there()
+    {
+        var inner = new TestClock { Now = new DateTimeOffset(2026, 12, 29, 20, 40, 0, TimeSpan.Zero) };
+        var clock = new OrderedClock(inner);
+        clock.GetUtcNow();
+
+        inner.Now -= TimeSpan.FromHours(6);
+        var first = clock.GetUtcNow();
+        var second = clock.GetUtcNow();
+
+        Assert.Equal(inner.Now, first);
+        Assert.Equal(TimeSpan.FromMicroseconds(1), second - first);
     }
 
     [Fact]

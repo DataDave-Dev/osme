@@ -236,6 +236,23 @@ public class SignInLimitsTests
         Assert.True(signIn.TryCountAttempt(Address));
         Assert.False(signIn.TryCountAttempt(Address));
     }
+
+    [Theory]
+    [InlineData(-6)]
+    [InlineData(6)]
+    public void Setting_the_clock_of_the_machine_neither_keeps_an_address_out_nor_lets_it_in(int hours)
+    {
+        var (signIn, clock) = Counter();
+        for (var i = 0; i < 10; i++) signIn.TryCountAttempt(Address);
+
+        clock.Now += TimeSpan.FromHours(hours);
+        Assert.False(signIn.HasAttemptsLeft(Address));
+        Assert.False(signIn.TryCountAttempt(Address));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(signIn.HasAttemptsLeft(Address));
+        Assert.True(signIn.TryCountAttempt(Address));
+    }
 }
 
 /// <summary>
