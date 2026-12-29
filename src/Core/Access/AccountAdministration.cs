@@ -255,7 +255,7 @@ public sealed class AccountAdministration(NpgsqlDataSource dataSource, Sessions 
             while (await reader.ReadAsync(cancel))
             {
                 var id = reader.GetGuid(0);
-                var isLocked = !reader.IsDBNull(5) && reader.GetFieldValue<DateTimeOffset>(5) > now;
+                var isLocked = SignIn.IsWaiting(reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5), now);
                 accounts.Add(new AccountSummary(
                     id, reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetBoolean(3), reader.GetBoolean(4),
                     isLocked, reader.GetBoolean(6),

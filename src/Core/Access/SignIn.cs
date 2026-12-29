@@ -12,6 +12,15 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     public const int MaxFailedAttempts = 5;
     public static readonly TimeSpan LockTime = TimeSpan.FromMinutes(15);
 
+    /// <summary>
+    /// Whether an account is in its wait. One that ends later than a wait lasts was set before the
+    /// clock of the machine was set back, and does not count: it would keep the account out for
+    /// hours. As with the records, a minute is taken for an adjustment. Decided by David De Leon
+    /// (DataDave-Dev) on 2026-12-29.
+    /// </summary>
+    internal static bool IsWaiting(DateTimeOffset? lockedUntil, DateTimeOffset now) =>
+        lockedUntil > now && lockedUntil <= now + LockTime + TimeSpan.FromMinutes(1);
+
     /// <summary>How many sign-ins one network address may try in <see cref="AttemptsWindow"/>, right or wrong.</summary>
     public const int MaxAttemptsPerAddress = 10;
     public static readonly TimeSpan AttemptsWindow = TimeSpan.FromMinutes(1);
@@ -19,8 +28,12 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     // ponytail: kept in memory, per server. With several servers behind one name each counts its
     // own; a shared count belongs in the database when that day comes.
     private const int AddressesBeforeSweep = 10_000;
-    private readonly Dictionary<string, Queue<DateTimeOffset>> _attempts = [];
-    private DateTimeOffset _sweptAt = DateTimeOffset.MinValue;
+    // Timestamps and not hours: a machine whose clock is set back would keep the attempts made
+    // before that in its future, and an address out for hours.
+    private readonly Dictionary<string, Queue<long>> _attempts = [];
+    private long? _sweptAt;
+
+    private bool IsRecent(long at) => clock.GetElapsedTime(at) < AttemptsWindow;
 
     /// <summary>How many addresses are being remembered: for the tests of the sweep.</summary>
     internal int CountedAddresses
@@ -34,11 +47,10 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     /// <summary>Whether an address still has an attempt in this minute, without counting one.</summary>
     public bool HasAttemptsLeft(string? from)
     {
-        var now = clock.GetUtcNow();
         lock (_attempts)
         {
             return !_attempts.TryGetValue(from ?? "", out var recent)
-                || recent.Count(at => at > now - AttemptsWindow) < MaxAttemptsPerAddress;
+                || recent.Count(IsRecent) < MaxAttemptsPerAddress;
         }
     }
 
@@ -50,23 +62,22 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     /// </summary>
     public bool TryCountAttempt(string? from)
     {
-        var now = clock.GetUtcNow();
         var address = from ?? "";
         lock (_attempts)
         {
             // Addresses that stopped trying are forgotten, so the list cannot grow without end.
             // At most once per window: with that many addresses all still trying, a sweep removes nothing.
-            if (_attempts.Count >= AddressesBeforeSweep && _sweptAt <= now - AttemptsWindow)
+            if (_attempts.Count >= AddressesBeforeSweep && !(_sweptAt is { } swept && IsRecent(swept)))
             {
-                _sweptAt = now;
-                foreach (var idle in _attempts.Where(a => a.Value.All(at => at <= now - AttemptsWindow)).Select(a => a.Key).ToList())
+                _sweptAt = clock.GetTimestamp();
+                foreach (var idle in _attempts.Where(a => !a.Value.Any(IsRecent)).Select(a => a.Key).ToList())
                     _attempts.Remove(idle);
             }
 
-            if (!_attempts.TryGetValue(address, out var recent)) _attempts[address] = recent = new Queue<DateTimeOffset>();
-            while (recent.TryPeek(out var oldest) && oldest <= now - AttemptsWindow) recent.Dequeue();
+            if (!_attempts.TryGetValue(address, out var recent)) _attempts[address] = recent = new Queue<long>();
+            while (recent.TryPeek(out var oldest) && !IsRecent(oldest)) recent.Dequeue();
             if (recent.Count >= MaxAttemptsPerAddress) return false;
-            recent.Enqueue(now);
+            recent.Enqueue(clock.GetTimestamp());
             return true;
         }
     }
@@ -82,7 +93,6 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
     public async Task<SignInResult?> SignInAsync(
         string username, string password, string? from = null, CancellationToken cancel = default)
     {
-        var now = clock.GetUtcNow();
         var address = from ?? "an unknown address";
         username = UsernameRules.Normalize(username);
         Guid id;
@@ -124,9 +134,12 @@ public sealed class SignIn(NpgsqlDataSource dataSource, Sessions sessions, TimeP
                 lockedUntil = exists && !reader.IsDBNull(5) ? reader.GetFieldValue<DateTimeOffset>(5) : null;
             }
 
+            // Asked with the row locked: an attempt that stood in line for it knows a wait set meanwhile.
+            var now = clock.GetUtcNow();
+
             // An unknown user, and a deactivated or waiting account, are refused without counting
             // or extending the wait.
-            if (!isActive || lockedUntil > now)
+            if (!isActive || IsWaiting(lockedUntil, now))
             {
                 await PasswordHasher.VerifyAgainstNothingAsync(password, cancel);
                 await CommitAsWrittenAsync(connection, transaction, cancel);

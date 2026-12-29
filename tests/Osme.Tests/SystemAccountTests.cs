@@ -245,8 +245,9 @@ public class SystemAccountTests
         await using var access = await AccessDatabase.CreateAsync();
         var old = await SystemAccount.EnsureAsync(access.Database.DataSource, access.Clock);
         var open = (await access.SignIn.SignInAsync("system", old!))!;
-        await access.Database.ScalarAsync<object>(
-            "UPDATE core.user_account SET must_change_password = false, locked_until = now() + interval '1 day', failed_attempts = 3");
+        for (var i = 0; i < SignIn.MaxFailedAttempts; i++) await access.SignIn.SignInAsync("system", "Wrong000!");
+        Assert.Null(await access.SignIn.SignInAsync("system", old!));
+        await access.Database.ScalarAsync<object>("UPDATE core.user_account SET must_change_password = false");
         var log = new CapturingLogger();
 
         var current = await SystemAccount.EnsureAsync(access.Database.DataSource, access.Clock, new AccessLog(log), resetPassword: true);

@@ -80,6 +80,37 @@ public class SignInTests
         Assert.NotNull(await access.SignIn.SignInAsync("mlopez", Right));
     }
 
+    [Theory]
+    [InlineData("00:00:30", false)]
+    [InlineData("00:01:00", false)]
+    [InlineData("00:01:01", true)]
+    [InlineData("06:00:00", true)]
+    public async Task A_wait_set_before_the_clock_was_set_back_more_than_a_minute_does_not_count(string back, bool goesIn)
+    {
+        await using var access = await AccessDatabase.CreateAsync();
+        await access.AddAccountAsync("mlopez");
+        for (var i = 0; i < 5; i++) await access.SignIn.SignInAsync("mlopez", Wrong);
+
+        access.Clock.Now -= TimeSpan.Parse(back, System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(goesIn, await access.SignIn.SignInAsync("mlopez", Right) is not null);
+    }
+
+    [Fact]
+    public async Task Whoever_keeps_failing_after_the_clock_was_set_back_waits_again()
+    {
+        await using var access = await AccessDatabase.CreateAsync();
+        await access.AddAccountAsync("mlopez");
+        for (var i = 0; i < 5; i++) await access.SignIn.SignInAsync("mlopez", Wrong);
+        access.Clock.Now -= TimeSpan.FromHours(6);
+
+        for (var i = 0; i < 5; i++) await access.SignIn.SignInAsync("mlopez", Wrong);
+
+        Assert.Null(await access.SignIn.SignInAsync("mlopez", Right));
+        access.Clock.Advance(Wait);
+        Assert.NotNull(await access.SignIn.SignInAsync("mlopez", Right));
+    }
+
     [Fact]
     public async Task Four_failures_do_not_lock_and_a_success_starts_the_count_again()
     {
@@ -159,6 +190,44 @@ public class SignInTests
         Assert.Null(await attempt.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_attempt_that_stood_in_line_for_the_account_knows_a_wait_set_meanwhile(bool changesPassword)
+    {
+        await using var access = await AccessDatabase.CreateAsync();
+        var account = await access.AddAccountAsync("mlopez");
+        var accounts = new Accounts(access.Database.DataSource, access.Sessions, new PermissionCatalog([]), access.Clock);
+        async Task<bool> GoesInAsync() => changesPassword
+            ? (await accounts.ChangeOwnPasswordAsync(account, Guid.Empty, Right, "Another-2!")).Count == 0
+            : await access.SignIn.SignInAsync("mlopez", Right) is not null;
+
+        await using var connection = await access.Database.DataSource.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await using (var hold = new Npgsql.NpgsqlCommand("SELECT 1 FROM core.user_account WHERE id = $1 FOR UPDATE", connection, transaction))
+        {
+            hold.Parameters.AddWithValue(account);
+            await hold.ExecuteNonQueryAsync();
+        }
+        var attempt = GoesInAsync();
+        for (var tries = 0; tries < 300 && await access.Database.ScalarAsync<long>(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 0; tries++)
+            await Task.Delay(100);
+        Assert.False(attempt.IsCompleted);
+
+        // Long enough for that wait to look, from the hour the attempt began, like one set with another clock.
+        access.Clock.Advance(TimeSpan.FromMinutes(5));
+        await using (var set = new Npgsql.NpgsqlCommand("UPDATE core.user_account SET locked_until = $2 WHERE id = $1", connection, transaction))
+        {
+            set.Parameters.AddWithValue(account);
+            set.Parameters.AddWithValue(access.Clock.Now + Osme.Core.Access.SignIn.LockTime);
+            await set.ExecuteNonQueryAsync();
+        }
+        await transaction.CommitAsync();
+
+        Assert.False(await attempt.WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
     [Fact]
     public async Task A_sign_in_opens_its_session_in_the_same_step_that_checks_the_password()
     {
@@ -235,6 +304,23 @@ public class SignInLimitsTests
         // Only the first one is a minute old: there is room for one, not for ten.
         Assert.True(signIn.TryCountAttempt(Address));
         Assert.False(signIn.TryCountAttempt(Address));
+    }
+
+    [Theory]
+    [InlineData(-6)]
+    [InlineData(6)]
+    public void Setting_the_clock_of_the_machine_neither_keeps_an_address_out_nor_lets_it_in(int hours)
+    {
+        var (signIn, clock) = Counter();
+        for (var i = 0; i < 10; i++) signIn.TryCountAttempt(Address);
+
+        clock.Now += TimeSpan.FromHours(hours);
+        Assert.False(signIn.HasAttemptsLeft(Address));
+        Assert.False(signIn.TryCountAttempt(Address));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(signIn.HasAttemptsLeft(Address));
+        Assert.True(signIn.TryCountAttempt(Address));
     }
 }
 
@@ -334,7 +420,7 @@ public class PasswordTurnsTests
         await database.AddAccountAsync("gone", isActive: false);
         await database.AddAccountAsync("waiting");
         await using (var locking = database.DataSource.CreateCommand(
-            "UPDATE core.user_account SET locked_until = now() + interval '1 hour' WHERE username = 'waiting'"))
+            "UPDATE core.user_account SET locked_until = now() + interval '10 minutes' WHERE username = 'waiting'"))
             await locking.ExecuteNonQueryAsync();
         if (password == "long") password = TooLong;
 

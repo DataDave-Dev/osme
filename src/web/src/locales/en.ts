@@ -10,6 +10,7 @@ export const en: Messages = {
   forbidden: 'Your account does not have permission for this.',
   noDocuments: 'No modules are installed yet.',
   empty: 'Nothing here yet.',
+  listLimit: 'Showing the {n} most recent.',
   createFirst: 'Create the first one',
   create: 'New',
   newTitle: 'New: {label}',

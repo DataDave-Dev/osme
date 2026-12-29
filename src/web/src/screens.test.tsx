@@ -32,6 +32,17 @@ test('the list shows the records in the order received, with the columns of the 
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
+test.each([
+  { count: 100, says: true },
+  { count: 99, says: false },
+])('a list of $count records says it shows the most recent ones only when it is as long as the server delivers', async ({ count, says }) => {
+  serve({ ...base, [LIST]: ok(Array.from({ length: count }, (_, i) => record(String(i), `Request ${i}`))) })
+  open('#/sample.request')
+
+  expect(await screen.findAllByRole('row')).toHaveLength(count + 1)
+  expect(screen.queryAllByText('Se muestran los 100 más recientes.')).toHaveLength(says ? 1 : 0)
+})
+
 test('with nothing installed the first document opens by itself', async () => {
   serve({ ...base, [LIST]: ok([record('1', 'Only')]) })
   open('')

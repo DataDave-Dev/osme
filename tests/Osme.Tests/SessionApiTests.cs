@@ -363,6 +363,19 @@ public class SessionApiTests
     }
 
     [Fact]
+    public async Task A_wait_set_before_the_clock_was_set_back_does_not_stop_the_change_of_password()
+    {
+        var (database, app) = await StartAsync();
+        await using var _ = database; await using var __ = app;
+        var browser = await app.AdministratorAsync();
+        for (var i = 0; i < 5; i++) await ChangeAsync(browser, Wrong, Fresh);
+
+        app.Clock.Now -= TimeSpan.FromHours(6);
+
+        Assert.Equal(HttpStatusCode.OK, (await ChangeAsync(browser, Right, Fresh)).Status);
+    }
+
+    [Fact]
     public async Task With_a_temporary_password_the_only_things_left_are_changing_it_and_leaving()
     {
         var (database, app) = await StartAsync();

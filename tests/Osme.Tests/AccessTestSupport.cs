@@ -10,12 +10,19 @@ public sealed class TestClock : TimeProvider
 
     public override DateTimeOffset GetUtcNow() => Now;
 
+    private long _elapsed;
+
+    /// <summary>The time that has passed: setting <see cref="Now"/> changes the hour, as someone who sets the clock, and not this.</summary>
+    public override long GetTimestamp() => _elapsed;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
     private readonly List<ManualTimer> _timers = [];
 
     /// <summary>Moves the clock and fires, before returning, every timer made with it that came due.</summary>
     public void Advance(TimeSpan time)
     {
         Now += time;
+        _elapsed += time.Ticks;
         List<ManualTimer> due;
         lock (_timers) due = [.. _timers.Where(t => t.Due <= Now)];
         foreach (var timer in due) timer.Fire(Now);
@@ -23,8 +30,8 @@ public sealed class TestClock : TimeProvider
 
     /// <summary>
     /// Moves the clock forward to a whole second, about <paramref name="time"/> from now, firing no
-    /// timer: the clock of the server never goes back, and the base keeps microseconds, so only
-    /// then is what was stored exactly what the clock said.
+    /// timer: the clock of the records does not follow one that goes back a little, and the base
+    /// keeps microseconds, so only then is what was stored exactly what the clock said.
     /// </summary>
     public DateTimeOffset MoveToSecond(TimeSpan time)
     {

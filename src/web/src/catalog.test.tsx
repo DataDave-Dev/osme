@@ -92,6 +92,13 @@ const said = () => screen.getAllByRole('status').map((region) => region.textCont
 
 // ---- The list of a catalog ----
 
+test('a catalog is delivered whole: with a hundred values its list does not say it shows the most recent ones', async () => {
+  open('#/sample.level', { [LEVELS]: ok(Array.from({ length: 100 }, (_, i) => value(`v${i}`, `Level ${i}`, i + 1))) })
+
+  expect(await screen.findAllByRole('row')).toHaveLength(101)
+  expect(screen.queryByText(/más recientes/)).not.toBeInTheDocument()
+})
+
 test('the list of a catalog shows every value in the order received, the default and the deactivated one tagged, each with its tone', async () => {
   open('#/sample.level', { [LEVELS]: ok([low, medium, high, old]) })
 
