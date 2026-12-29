@@ -54,7 +54,7 @@ En construcción. Lo que corre hoy de punta a punta:
 - Toda la interfaz en español e inglés, en computadora y en celular.
 - El servidor atiende a toda la red local, solo por conexión cifrada (HTTPS).
 
-De la entrega 0.1 solo falta cerrar el instalador de Windows (change `0-5-1`): probarlo en una PC real y revisarlo.
+El instalador de Windows ya está terminado y probado en una PC real. De la entrega 0.1 solo falta publicarla.
 
 Todavía no hay versión instalable. Mientras tanto, el instalador se puede [compilar desde el código](#compilar-el-instalador-de-windows).
 

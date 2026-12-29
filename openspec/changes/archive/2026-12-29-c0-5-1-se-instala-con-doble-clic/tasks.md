@@ -45,29 +45,45 @@ Se prueba en una máquina `windows-2025` de GitHub, con un flujo de trabajo de p
 
 - [x] 5.1 Flujo de trabajo que en cada cambio compila el instalador y prueba en Windows instalar, entrar, actualizar, desinstalar y reinstalar, junto a un PostgreSQL ajeno y con el 5080 ocupado. Cierra: verde en un pull request, y rojo con un fallo puesto a propósito. **2026-12-28:** en verde en la corrida 52347609277 de `installer`, unos 8 minutos de prueba. Con un fallo puesto a propósito en la rama de ensayos (la base no deja entrar a OSME) queda en rojo y dice por qué: corrida 52347651483. Con las correcciones de la revisión, 122 comprobaciones en verde: corrida 52369695913.
 - [x] 5.2 Que esa prueba busque la contraseña temporal en el Visor de eventos, las carpetas y los registros. Cierra: no aparece. **2026-12-28** (corrida 52345569732 de `installer`): ninguna contraseña temporal, ni nada con su forma, en el Visor de eventos, las carpetas de datos, los registros del instalador ni la carpeta temporal; una puesta a propósito sí se encuentra.
-- [ ] 5.3 Flujo de trabajo de la etiqueta: borrador con el `.exe` y su huella, y fallo si la versión no coincide. Cierra: probado sin publicar nada, con un desarrollador empujando la etiqueta de prueba. **2026-12-28, parcial:** construido en `.github/workflows/installer.yml`. Falta probarlo: la etiqueta la empuja un desarrollador.
+- [x] 5.3 Flujo de trabajo de la etiqueta: borrador con el `.exe` y su huella, y fallo si la versión no coincide. Cierra: probado sin publicar nada, con un desarrollador empujando la etiqueta de prueba. **2026-12-28.** En `.github/workflows/installer.yml`, probado sobre `e5bdc8b`. Con `v0.0.9`, empujada por David De Leon (DataDave-Dev), falla y dice por qué ("The tag is v0.0.9 and the code is of the version 0.1.0", corrida 52382482101). Con `v0.1.0`, la segunda vez empujada por un agente a petición suya, crea el borrador "OSME 0.1.0" con `osme-setup-0.1.0-x64.exe` y su huella, que es la del archivo descargado (corrida 52386191093). No se publicó nada. La primera vez no hubo borrador, porque la etiqueta se borró de GitHub antes de que terminara (corrida 52382482483).
 
 ## 6. Documentos
 
-- [ ] 6.1 `documents/guias/instalar-en-windows.md`: descargar, comprobar la huella, el aviso de Windows con su captura, otras máquinas, recuperar la contraseña, actualizar, volver atrás con la copia y desinstalar. Dice que no está soportado detrás de un proxy. **2026-12-28, parcial:** escrita. Falta la captura del aviso de Windows, que sale en 7.1.
+- [x] 6.1 `documents/guias/instalar-en-windows.md`: descargar, comprobar la huella, el aviso de Windows con su captura, otras máquinas, recuperar la contraseña, actualizar, volver atrás con la copia y desinstalar. Dice que no está soportado detrás de un proxy. **2026-12-28.** La captura salió en 7.1, y de ahí también lo que la guía no decía: Edge frena la descarga y hay que elegir Conservar.
 - [x] 6.2 README en los dos idiomas, `primer-arranque.md`, `arquitectura.md`, `releases.md` y `backlog-0.1.md`. **2026-12-28.**
 
 ## 7. En una PC real
 
-La corre David De Leon (DataDave-Dev).
+A petición de David De Leon (DataDave-Dev), el 2026-12-28 y el 2026-12-29, la corrió un agente en su máquina virtual con Windows 11 Pro (compilación 26200, en español, red privada, sin herramientas de desarrollo). Lo que hizo él está dicho así. Esa Windows tiene apagado el control de cuentas de usuario, así que la pregunta de permiso no sale en ninguna de estas pruebas.
 
-- [ ] 7.1 En un Windows 11 sin herramientas de desarrollo: de la descarga al primer ticket, siguiendo solo la guía. Cierra: captura del aviso de Windows y lo que haya estorbado.
-- [ ] 7.2 Reiniciar la PC y entrar sin instalar nada más; entrar desde otra PC y desde un celular; Chrome y Edge sin advertencia en la del servidor.
-- [ ] 7.3 Actualizar encima, volver a la versión anterior con los comandos de la guía, desinstalar y reinstalar, con datos de verdad.
+- [x] 7.1 En un Windows 11 sin herramientas de desarrollo: de la descarga al primer ticket, siguiendo solo la guía. Cierra: captura del aviso de Windows y lo que haya estorbado. **2026-12-28**, con el `.exe` del borrador `v0.1.0`:
+  - Descargado con Edge, con su marca de internet, la huella como dice la guía, doble clic, licencia, contraseña copiada con el botón, contraseña propia, empresa, ticket y adjunto. OSME contestó a los 57 segundos de pulsar Instalar. El borrador solo se ve con la cuenta de GitHub de quien desarrolla, así que Edge no lo bajó de GitHub: lo bajó de un servidor en la misma máquina.
+  - Estorbó: Edge avisa "no se descarga habitualmente" y la guía no lo decía. Corregido. En Edge salen dos ojos en el campo de la contraseña, el del navegador y el de OSME: al backlog.
+  - Aviso de Windows: no sale si se descargó con Edge y se eligió Conservar; descargado con Chrome, sí, y "Ejecutar de todas formas" abre el instalador. La captura se tomó de una copia del mismo archivo con la marca de internet puesta a mano, y es igual a lo que salió después con la descarga de Chrome.
+  - Antes, David De Leon (DataDave-Dev) instaló en esa misma Windows un `0.1.1` de prueba y llegó al primer ticket.
+- [x] 7.2 Reiniciar la PC y entrar sin instalar nada más; entrar desde otra PC y desde un celular; Chrome y Edge sin advertencia en la del servidor. **2026-12-29:**
+  - Reiniciar: OSME arranca 7 segundos después de encender y 2 antes que el escritorio, con sus datos. Esa Windows inicia sesión sola, así que se comprobó aparte que también atiende con la sesión cerrada. Volvió igual tras apagar y encender la máquina entera.
+  - Otra PC: desde Linux, con un Chromium sin configurar, sale el aviso del certificado, se continúa como dice la guía, y una segunda cuenta cambia su contraseña temporal, abre el ticket y descarga el adjunto. El nombre de la máquina se le dio resuelto al navegador: que la red de una oficina lo encuentre no quedó comprobado.
+  - Celular: David De Leon (DataDave-Dev) entró desde su iPhone, con Safari y una segunda cuenta, por la dirección IP, y vio el ticket con su adjunto. La máquina virtual no se ve desde la red de la oficina, así que se abrió un paso temporal en la PC que la aloja; ya está cerrado.
+  - En la del servidor: Edge y Chrome 159 abren `https://localhost:5080` sin aviso. Chrome se instaló para la prueba y se quitó.
+- [x] 7.3 Actualizar encima, volver a la versión anterior con los comandos de la guía, desinstalar y reinstalar, con datos de verdad. **2026-12-29**, con la empresa, tres cuentas, los tickets y el adjunto de 7.1, y entrando con las tres cuentas después de cada paso. Son datos hechos para la prueba, no los de una empresa.
+  - Actualizar a un `0.1.1` de prueba, del mismo código: 49 segundos sin servicio, copia en `backup\0.1.0-2026-12-29`, y todo sigue.
+  - Volver a `0.1.0`: desinstalado desde Configuración, y los comandos de la guía tal cual. Está todo lo de antes de actualizar, y no está el ticket creado después, como avisa la guía.
+  - Desinstalar y reinstalar `0.1.0`: no quedan servicios, programa, menú, regla del cortafuegos ni certificado; los datos sí, y al reinstalar siguen los tickets, el adjunto y las contraseñas.
+  - De paso, la contraseña nueva para `system` con el comando de la guía: funciona, y obliga a cambiarla.
 
 ## 8. Cierre
 
-- [ ] 8.1 Criterios de `documents/proceso/calidad.md`, con su evidencia y `trazabilidad.md`. **2026-12-28, parcial** (`aed56f3`, corridas 52369695946 de `ci` y 52369695913 de `installer`):
+- [x] 8.1 Criterios de `documents/proceso/calidad.md`, con su evidencia y `trazabilidad.md`. **2026-12-29** (`aed56f3`, corridas 52369695946 de `ci` y 52369695913 de `installer`):
   - 1, compila: 0 advertencias y 0 errores. 2, pruebas: servidor 1098 de 1098 en PostgreSQL 17 y otras tantas en 18; interfaz 375; de extremo a extremo 21; instalador 122 comprobaciones en Windows Server 2025. 3, lint: limpio.
-  - 4, trazabilidad: 43 de 47 escenarios con su prueba; 4 esperan a una persona (7.1, 7.2 y 5.3). **No se cumple todavía.**
+  - 4, trazabilidad: los 47 escenarios, cada uno con su prueba o con lo comprobado en 5.3 y 7.2.
   - 5, sin pendientes de autorizar: decisión 19 completa. 8 y 9, revisión: ver 8.2.
-  - 6, equipo real: **falta**, sección 7. 7, reglas de arquitectura: sin tablas ni textos fijos nuevos, aviso de licencia en cada archivo nuevo, sin secretos en el código.
+  - 6, equipo real: sección 7, en un Windows 11, otra PC y un celular. 7, reglas de arquitectura: sin tablas ni textos fijos nuevos, aviso de licencia en cada archivo nuevo, sin secretos en el código.
   - Sin prueba automática: que la contraseña salga también en la pantalla de error (se vio el 2026-12-28 en un Windows simulado, Wine) y que el instalador termine bien si Windows no acepta el certificado.
 - [x] 8.2 Una revisión independiente completa de código y de seguridad, y una comprobación corta de lo corregido (decisión 0045). **2026-12-28:** revisión de `787693a`, 18 hallazgos (1 crítico, 3 altos, 8 medios, 6 bajos), y comprobación corta de `44d3f0b`: críticos y altos cerrados, y cuatro defectos nuevos, ninguno crítico ni alto, ya corregidos en `aed56f3` con su prueba. Cada hallazgo y quién lo decidió, en la decisión 19 de `design.md`. Las correcciones de la comprobación corta no las miró otro agente: la 0045 pide una sola.
-- [ ] 8.3 Firma de un desarrollador.
-- [ ] 8.4 Archivar el change y pasar sus specs a las vigentes.
+- [x] 8.3 Firma de un desarrollador. **Firmado: David De Leon (DataDave-Dev), 2026-12-29**, sabiendo que no se comprobó:
+  - la pregunta de permiso de administrador, que esa Windows tiene apagada;
+  - que otra PC encuentre la máquina por su nombre en una red de oficina;
+  - la descarga directa de GitHub, porque el borrador no era público;
+  - y que las correcciones de la comprobación corta tienen prueba, pero no las miró otro agente.
+- [x] 8.4 Archivar el change y pasar sus specs a las vigentes. **2026-12-29.**

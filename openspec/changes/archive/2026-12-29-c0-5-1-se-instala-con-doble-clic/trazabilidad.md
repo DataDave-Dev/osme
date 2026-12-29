@@ -1,10 +1,10 @@
 # Trazabilidad escenario → prueba · se instala con doble clic
 
-Fecha: 2026-12-28 · Hecha por quien construyó; la revisión independiente la comprueba · Pide: [proceso de calidad](../../../documents/proceso/calidad.md), criterio 4
+Fecha: 2026-12-29 · Hecha por quien construyó; la revisión independiente la comprueba · Pide: [proceso de calidad](../../../documents/proceso/calidad.md), criterio 4
 
-De los **47 escenarios** de las dos specs, **43 quedan cubiertos por una prueba automática** y **4 esperan a una persona**, porque piden reiniciar la PC, un navegador de verdad o una etiqueta empujada por un desarrollador. **El criterio 4 no se cumple todavía**: se cumple cuando esas filas tengan fecha y nombre.
+De los **47 escenarios** de las dos specs, **43 quedan cubiertos por una prueba automática** y **4 por una comprobación con fecha**, porque piden reiniciar la PC, un navegador de verdad o una etiqueta empujada a GitHub (tareas 5.3 y 7.2).
 
-`cubierto`: cada THEN y cada AND lo afirma una prueba nombrada. `espera a una persona`: se dice qué parte ya está afirmada y qué falta.
+`cubierto`: cada THEN y cada AND lo afirma una prueba nombrada, o la comprobación con fecha que dice la fila.
 
 Abreviaturas: **INS** `installer/windows/test.ps1`, que instala OSME de verdad en el Windows de GitHub, en cada cambio (se cita el texto de cada comprobación); **REG** `installer/windows/tests/checks.iss`, reglas con máquinas inventadas; **SA** `SystemAccountTests`, **IS** `InstalledServerTests`, **FS** `FirstStartTests`, **UA** `UsersApiTests`, en `tests/Osme.Tests/`; **acc** `src/web/src/access.test.tsx`.
 
@@ -13,7 +13,7 @@ Abreviaturas: **INS** `installer/windows/test.ps1`, que instala OSME de verdad e
 | Escenario | Prueba | Cobertura |
 |---|---|---|
 | Instalación en una máquina limpia | INS › `and opens the browser`, `the password it showed works`, `system signs in with a temporary password`, `and changes it`, `the first setup is done`, `IT desk is there` | cubierto. En una PC sin herramientas de desarrollo, tarea 7.1 |
-| Después de reiniciar | INS › `and both start with the machine` | **espera a una persona**: reiniciar de verdad, tarea 7.2 |
+| Después de reiniciar | INS › `and both start with the machine` | cubierto, y en un Windows 11 reiniciado y con la sesión cerrada el 2026-12-29, tarea 7.2 |
 | Se cae la base de datos | INS › `with its database fallen, both come back on their own` | cubierto |
 | La máquina ya tiene otro PostgreSQL | INS › `both services run`, `the other PostgreSQL is still running` (después de instalar y después de desinstalar) | cubierto |
 | Idioma | INS › instalación con pantallas sin pedir idioma en un Windows en inglés: cada página se pasa por el texto en inglés de su botón (`en-1.png` a `en-5.png`) | cubierto |
@@ -32,7 +32,7 @@ Abreviaturas: **INS** `installer/windows/test.ps1`, que instala OSME de verdad e
 | Con datos de una instalación anterior | INS › `system signs in with the password it had`, `the last screen shows no password, and says which accounts to use` | cubierto |
 | Recuperarla | INS › `the one there was no longer works`, `system was signed out`, `and nobody else`, `the new one works`, `OSME did not stop` | cubierto |
 | Sin permiso de administrador | INS › `Windows asks for an administrator`, `and without one the password is the same` | cubierto |
-| Abrir OSME en la máquina del servidor | INS › `this machine trusts the certificate in use, and no other of OSME`, `so there is no warning` (con el almacén de Windows, que es el que usan los dos navegadores) | **espera a una persona**: Chrome y Edge, tarea 7.2 |
+| Abrir OSME en la máquina del servidor | INS › `this machine trusts the certificate in use, and no other of OSME`, `so there is no warning` (con el almacén de Windows, que es el que usan los dos navegadores) | cubierto, y con Edge y Chrome en un Windows 11 el 2026-12-29, tarea 7.2 |
 | Certificado renovado | INS › `the certificate is another`, `the new one is trusted and the old one is not` | cubierto |
 | Cuentas de los servicios | INS › `each with an account of its own` | cubierto |
 | Otra persona usa la misma máquina | INS › `but not …` (configuración, certificado, base, registro de la base y adjunto), `that others cannot read` (la copia) | cubierto |
@@ -48,8 +48,8 @@ Abreviaturas: **INS** `installer/windows/test.ps1`, que instala OSME de verdad e
 | Reinstalar | INS › `system signs in with the password it had`, `with the same data` | cubierto |
 | Nombres con acento | INS › `names go in their order`, `people go by the order of their names`, en un Windows en inglés | cubierto. El orden lo pone la base y no depende del idioma de Windows; en uno en español se ve de paso en 7.1 |
 | Un cambio rompe el instalador | Fallo a propósito, corrida 52347651483 de `installer`: en rojo | cubierto |
-| Etiqueta de una versión | — | **espera a una persona**: tarea 5.3 |
-| Etiqueta equivocada | — | **espera a una persona**: tarea 5.3 |
+| Etiqueta de una versión | Etiqueta `v0.1.0` empujada el 2026-12-28, corrida 52386191093 de `installer`: borrador con el instalador y su huella, sin publicar | cubierto |
+| Etiqueta equivocada | Etiqueta `v0.0.9` empujada por David De Leon (DataDave-Dev) el 2026-12-28, corrida 52382482101 de `installer`: en rojo, y sin borrador | cubierto |
 
 ## sesion-y-cuentas (9 escenarios)
 

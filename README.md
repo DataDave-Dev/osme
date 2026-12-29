@@ -54,7 +54,7 @@ Under construction. What runs end to end today:
 - The whole interface in English and Spanish, on a computer or a phone.
 - The server answers the whole local network, over an encrypted connection (HTTPS) only.
 
-Only closing the Windows installer is left for release 0.1 (change `0-5-1`): a real PC has yet to try it, and it has yet to be reviewed.
+The Windows installer is finished and has been tried on a real PC. Only publishing release 0.1 is left.
 
 There is no installable release yet. Until there is, the installer can be [built from the code](#building-the-windows-installer).
 
